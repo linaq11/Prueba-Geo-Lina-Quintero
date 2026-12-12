@@ -32,7 +32,7 @@ Para ajustar los umbrales, contrastaría las distancias con perímetros históri
 
 Seleccioné el 5 de octubre de 2026 entre las 20:00 y las 21:00 UTC porque, según el IDEAM, durante esa hora se registraron 166 de las 258 descargas detectadas en Bogotá durante la tarde.
 
-Los 180 archivos NetCDF contenían 27.881 descargas dentro del área de consulta. De estas, 28 presentaron un indicador de calidad diferente de cero y ocho comenzaron un segundo antes del intervalo seleccionado. La descarga más cercana a las geometrías de referencia se registró a 14,5 km de la línea de transmisión de 115 kV.
+Los 180 archivos NetCDF contenían 27.881 descargas dentro del área de consulta. De estas, 28 presentaron un indicador de calidad diferente de cero y ocho comenzaron menos de un segundo antes del inicio del intervalo seleccionado. La descarga más cercana a las geometrías de referencia se registró a 14,5 km de la línea de transmisión de 115 kV.
 
 El sensor GLM detecta actividad eléctrica tanto en las nubes como entre estas y el suelo. Por lo tanto, sus coordenadas no representan necesariamente puntos de impacto sobre la superficie. Para estimar la amenaza, ampliaría el periodo de observación y contrastaría los resultados con redes terrestres de detección de rayos.
 

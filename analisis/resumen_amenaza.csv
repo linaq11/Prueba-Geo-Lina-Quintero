@@ -1,0 +1,12 @@
+id_geometria,nombre,tipo,Muy alta,Alta,Media,Baja,Total
+1,Algarrobo - Orocué,vía,4,6,13,63,86
+2,Maní - Aguazul,vía,1,6,16,109,132
+3,Ruta Nacional 40,vía,7,21,52,145,225
+4,Río Guirripa,río,3,4,8,12,27
+5,Río Guirriro,río,0,4,8,1,13
+6,Río Muco,río,4,1,7,27,39
+7,Línea de transmisión 115 kV,red eléctrica,14,38,59,184,295
+8,Reserva Natural de la Sociedad Civil Corozito,área protegida,3,3,11,100,117
+9,Reserva Natural de la Sociedad Civil El Tigrillo,área protegida,1,2,11,24,38
+10,Reserva Natural de la Sociedad Civil Palmarito Casanare,área protegida,2,4,5,17,28
+,Total,,39,89,190,682,1000

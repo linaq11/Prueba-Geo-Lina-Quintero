@@ -1,0 +1,5 @@
+nivel_amenaza,GeoPandas,PostGIS
+Muy alta,39,39
+Alta,89,89
+Media,190,190
+Baja,682,682

@@ -514,7 +514,7 @@ La recuperación se probó el 12 de diciembre de 2026 en la máquina virtual, co
 
 Los pasos 2 y 3 se ejecutaron antes de agregar la omisión de horas sin archivos nuevos, y en el paso 3 la hora de las 21:00 también se procesó de nuevo, con 0 registros nuevos. Esa repetición motivó la corrección que prueban los pasos 4 y 5: sin ella, con `--borrar`, la tarea programada habría descargado otra vez los 178 archivos de esa hora en cada ejecución durante 24 horas.
 
-Al final no hubo registros repetidos y, en cada hora, el número de registros de `glm_flashes` coincidió con `descargas_area` de `glm_horas`. La prueba se hizo con el script nuevo montado sobre la imagen anterior del ETL. Al terminar se eliminaron los registros de la prueba, 15.192 de `glm_flashes` y 3 filas de `glm_horas`, de modo que la base conserva solo la hora del 5 de octubre.
+Al final no hubo registros repetidos y, en cada hora, el número de registros de `glm_flashes` coincidió con `descargas_area` de `glm_horas`. La prueba se hizo con el script nuevo montado sobre la imagen anterior del ETL. Al terminar se eliminaron los registros de la prueba, 15.192 de `glm_flashes` y 3 filas de `glm_horas`, de modo que la base volvió a tener solo la hora del 5 de octubre antes de instalar la tarea programada.
 
 ### Ejecución
 
@@ -581,6 +581,21 @@ tail -n 20 ~/glm_cron.log
 ```
 
 La tarea solo corre mientras la máquina virtual está encendida. Al encenderla, la primera ejecución recupera las horas faltantes de las últimas 24. Las anteriores no se recuperan solas, pero se pueden procesar con `--fecha` y `--hora`, o con `--pendientes` hasta 168 horas.
+
+La tarea se instaló en la máquina virtual el 12 de diciembre de 2026. Su primera ejecución, a las 23:10 UTC, encontró pendientes las 24 horas anteriores, de las 23:00 UTC del 11 de diciembre a las 23:00 UTC del 12, y las procesó en 2 minutos y 48 segundos:
+
+| Resultado | Valor |
+| --- | --- |
+| Horas procesadas | 24 de 24, sin errores |
+| Horas completas | 21 |
+| Horas incompletas | 3: las de las 03:00 y las 10:00 UTC, con 179 archivos, y la de las 21:00 UTC, con 178 |
+| Archivos procesados | 4.316 |
+| Registros nuevos en `glm_flashes` | 57.062 |
+| Registros repetidos | 0 |
+| Horas en que `glm_flashes` y `descargas_area` de `glm_horas` no coinciden | 0 |
+| Archivos NetCDF de esas horas que quedaron en disco | 0, por `--borrar` |
+
+Las ejecuciones siguientes revisan esas tres horas incompletas y solo las procesan de nuevo si la NOAA publica los archivos que faltan. Con la tarea instalada, `glm_flashes` deja de contener solo la hora del 5 de octubre: después de esta ejecución tenía 84.943 registros, los 27.881 de esa hora y los 57.062 de las 24 horas procesadas.
 
 ### Consulta de descargas a 10 km de las geometrías de la Parte 3
 

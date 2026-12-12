@@ -50,7 +50,7 @@ aws ec2 describe-instances --profile keraunos --region us-east-1 \
 | `sql/` | Scripts de inicialización de la base de datos y creación de las tablas. |
 | `pgadmin/servers.json` | Configuración de la conexión entre pgAdmin y PostGIS. |
 | `analisis/` | Parte 3: generación de datos, clasificación de la amenaza, resultados y mapa. |
-| `etl/` | Parte 4: ETL de descargas eléctricas GLM, imagen de Docker y consulta a 10 km. |
+| `etl/` | Parte 4: ETL de descargas eléctricas GLM, imagen de Docker, consulta a 10 km y mapa para impresión de las descargas. |
 
 ## Instalación desde cero
 
@@ -264,7 +264,7 @@ Los mapas llevan además tres capas de contexto que no intervienen en el cálcul
 | `analisis/dem.tif` | 90 m | EPSG:9377 |
 | `analisis/relieve.png` (mapa interactivo) | unos 180 m | WGS 84 |
 
-El relieve sombreado se calcula con luz desde el noroeste a 45° y con exageración vertical, porque la llanura casi no tiene pendiente: 8 en el mapa interactivo y 10 en la lámina, donde el sombreado va más tenue. Las teselas de Copernicus no traen valor de «sin dato», así que las celdas que ninguna cubre se marcan como tales al unirlas, para que no entren como cota 0. En el área, el DEM va de 122 a 988 m.
+El relieve sombreado se calcula con luz desde el noroeste a 45° y con exageración vertical, porque la llanura casi no tiene pendiente: 8 en el mapa interactivo y 10 en el mapa para impresión, donde el sombreado va más tenue. Las teselas de Copernicus no traen valor de «sin dato», así que las celdas que ninguna cubre se marcan como tales al unirlas, para que no entren como cota 0. En el área, el DEM va de 122 a 988 m.
 
 ### Clasificación de la amenaza
 
@@ -371,7 +371,7 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
    python analisis/resultados.py
    ```
 
-6. **Generar la lámina cartográfica** (equipo local; no necesita el túnel, lee los GeoPackage):
+6. **Generar el mapa para impresión** (equipo local; no necesita el túnel, lee los GeoPackage):
 
    ```bash
    python analisis/lamina_amenaza.py
@@ -388,9 +388,9 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 | `analisis/resumen_amenaza.csv` | Focos por nivel de amenaza y por geometría más cercana. |
 | `analisis/mapa_amenaza.png` | Mapa estático de los focos coloreados por nivel de amenaza. |
 | `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
-| `analisis/mapa_amenaza_lamina.png` | Lámina carta vertical para imprimir: mapa con grilla en EPSG:9377, rosa de los vientos y cajetín con escala, convenciones, resumen por nivel y sistema de referencia. |
+| `analisis/mapa_amenaza_lamina.png` | Mapa para impresión en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
 | `analisis/contexto.gpkg`, `analisis/dem.tif`, `analisis/relieve.png` | Capas de contexto de los mapas: límites del IGAC, DEM Copernicus en EPSG:9377 y relieve sombreado para el mapa interactivo. |
-| `analisis/mapa_amenaza_lamina_satelital.png` | La misma lámina sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
+| `analisis/mapa_amenaza_lamina_satelital.png` | El mismo mapa sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
 
 ### Resultados
 
@@ -437,6 +437,8 @@ El proceso ETL (extracción, transformación y carga) descarga, prepara y almace
 | `sql/03_glm.sql` | Tabla `glm_flashes`. El ETL lo ejecuta al comenzar cada corrida. |
 | `infra/cron_glm.sh` | Ejecución automática cada hora mediante `cron`. |
 | `etl/flashes_10km.sql` | Consulta opcional de descargas a 10 km de las geometrías de la Parte 3. |
+| `etl/mapa_rayos.py` | Mapa para impresión de las descargas: densidad, acercamiento a Bogotá y conteo por minuto. |
+| `etl/limites.gpkg` | Límites de países, departamentos y Bogotá D. C. usados en el mapa de las descargas. |
 
 ### Etapas
 
@@ -564,6 +566,45 @@ Con la hora procesada, las 10 geometrías tienen cero descargas a 10 km. Para co
 | 8 | Reserva Natural de la Sociedad Civil Corozito | 67,4 | 0 |
 | 9 | Reserva Natural de la Sociedad Civil El Tigrillo | 23,5 | 220 |
 | 10 | Reserva Natural de la Sociedad Civil Palmarito Casanare | 54,5 | 0 |
+
+### Mapa para impresión de las descargas
+
+El script `etl/mapa_rayos.py` genera `etl/mapa_rayos.png`, un mapa para impresión con tres paneles:
+
+| Panel | Contenido |
+| --- | --- |
+| Mapa de densidad | Descargas por celda hexagonal, en escala logarítmica, sobre los límites de países y departamentos, con el área de consulta punteada. |
+| Acercamiento a Bogotá | Descargas alrededor de la Plaza de Bolívar, con anillos de 5 y 10 km y su conteo. Las distancias se calculan en EPSG:9377. |
+| Descargas por minuto | Conteo por minuto en toda el área de consulta y a 10 km de la Plaza de Bolívar. Solo cuenta las descargas dentro de la hora, sin las 8 de las 19:59:59. |
+
+Se ejecuta en el **equipo local**, con las dependencias de la Parte 3, el túnel abierto y `PGPASSWORD` definida, como en los pasos 2 y 3 de la Parte 3:
+
+```bash
+pip install -r analisis/requirements.txt
+python etl/mapa_rayos.py --fecha 2026-10-05 --hora 20
+```
+
+El script también acepta una exportación de `glm_flashes` en CSV con `--csv`, sin conexión a la base. El mapa incluido se generó así, a partir de la exportación de la tabla después de las dos corridas. Al terminar, informa los conteos que muestra:
+
+| Resultado | Valor |
+| --- | --- |
+| Descargas en la tabla para la hora | 27.881 |
+| Descargas dentro de la hora | 27.873 |
+| Descargas a 5 km de la Plaza de Bolívar | 28 |
+| Descargas a 10 km de la Plaza de Bolívar | 107 |
+| Minuto con más descargas en el área de consulta | 20:44 UTC, con 571 |
+
+La coordenada de la Plaza de Bolívar (4,5982 N; 74,0760 O) se tomó de OpenStreetMap.
+
+Los límites están en `etl/limites.gpkg`, recortados a la región del mapa para que el script no dependa de descargas:
+
+| Capa | Fuente | Preparación |
+| --- | --- | --- |
+| `paises` | Natural Earth 5.1.1, `ne_50m_admin_0_countries` (dominio público). | Recorte a la región del mapa. |
+| `departamentos` | Natural Earth 5.1.1, `ne_10m_admin_1_states_provinces` (dominio público). | Departamentos de Colombia, simplificados con una tolerancia de 0,005°. |
+| `bogota_igac` | IGAC, Cartografía Temática Municipal 2024, capa de municipios, código `11001`. | Simplificada con una tolerancia de 20 m en EPSG:9377. |
+
+El límite de Bogotá viene del IGAC porque el de Natural Earth está generalizado para escala 1:10.000.000, con vértices separados por una mediana de 1,8 km, y deforma el acercamiento.
 
 ## Solución de errores frecuentes
 

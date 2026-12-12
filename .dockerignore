@@ -1,0 +1,21 @@
+# Excluye los archivos que no se necesitan para construir la imagen del ETL.
+# Así se reduce el tamaño de los datos enviados a Docker y se mantienen
+# las credenciales y las llaves privadas fuera del proceso de construcción.
+
+# Historial y configuración de Git.
+.git
+
+# Variables de entorno y llaves privadas, en cualquier carpeta.
+.env
+.env.*
+**/*.pem
+
+# Archivos NetCDF descargados por el ETL, en cualquier carpeta.
+**/*.nc
+datos_glm/
+
+# Datos, scripts y resultados del análisis espacial de la Parte 3.
+analisis/
+
+# Archivos temporales generados por Python.
+**/__pycache__

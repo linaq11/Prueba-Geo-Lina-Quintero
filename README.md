@@ -437,7 +437,7 @@ El proceso ETL (extracción, transformación y carga) descarga, prepara y almace
 | `.dockerignore` | Excluye de la construcción de la imagen las credenciales, las llaves y los archivos NetCDF. |
 | `sql/03_glm.sql` | Tablas `glm_flashes` y `glm_horas`. El ETL lo ejecuta al comenzar cada corrida. |
 | `infra/cron_glm.sh` | Ejecución automática cada hora mediante `cron`. |
-| `etl/flashes_10km.sql` | Consulta opcional de descargas a 10 km de las geometrías de la Parte 3. |
+| `etl/flashes_10km.sql` | Consulta opcional de descargas a 10 km de las geometrías de la Parte 3, para una hora. |
 | `etl/mapa_rayos.py` | Mapa de las descargas: densidad, acercamiento a Bogotá y conteo por minuto. |
 | `etl/limites.gpkg` | Límites de países, departamentos y Bogotá D. C. usados en el mapa de las descargas. |
 
@@ -601,11 +601,13 @@ Las ejecuciones siguientes revisan esas tres horas incompletas y solo las proces
 
 La consulta `etl/flashes_10km.sql` cuenta cuántas descargas se encuentran a una distancia de hasta 10 km de cada geometría de referencia, con `ST_DWithin` en EPSG:9377. El `LEFT JOIN` conserva las geometrías sin descargas cercanas, con conteo cero. A diferencia de la Parte 3, una misma descarga puede contarse en varias geometrías.
 
+La hora se indica con la variable `hora` de `psql`, en UTC. La consulta selecciona las descargas por los archivos de esa hora, el mismo criterio del ETL y de `glm_horas`, y no por `fecha_hora`: así incluye las 8 descargas de las 19:59:59 que pertenecen al primer archivo de la hora. Sin la variable, `psql` termina con un error de sintaxis.
+
 ```bash
-docker compose exec -T db psql -U geo -d geo < etl/flashes_10km.sql
+docker compose exec -T db psql -U geo -d geo -v hora='2026-10-05 20:00+00' < etl/flashes_10km.sql
 ```
 
-Con la hora procesada, las 10 geometrías tienen cero descargas a 10 km. Para comprobar que el resultado no se debe a un error de la consulta, se calculó la distancia a la descarga más cercana y el número de descargas a 50 km:
+Con la hora del 5 de octubre, seleccionada por sus archivos (27.881 registros), las 10 geometrías tienen cero descargas a 10 km. Para comprobar que el resultado no se debe a un error de la consulta, se calculó la distancia a la descarga más cercana y el número de descargas a 50 km:
 
 | id | Geometría | Descarga más cercana (km) | Descargas a 50 km |
 | --- | --- | --- | --- |
@@ -619,6 +621,10 @@ Con la hora procesada, las 10 geometrías tienen cero descargas a 10 km. Para co
 | 8 | Reserva Natural de la Sociedad Civil Corozito | 67,4 | 0 |
 | 9 | Reserva Natural de la Sociedad Civil El Tigrillo | 23,5 | 220 |
 | 10 | Reserva Natural de la Sociedad Civil Palmarito Casanare | 54,5 | 0 |
+
+El filtro se comprobó con la hora de las 20:00 UTC del 12 de diciembre de 2026, que cargó la tarea programada. La consulta seleccionó 4.841 registros, el mismo número que `descargas_area` de esa hora en `glm_horas`. Tampoco hubo descargas a 10 km; las más cercanas quedaron a 15,2 km de la Reserva El Tigrillo, a 22,3 km de la línea de 115 kV y a 34,8 km de la Ruta Nacional 40, con 47, 47 y 38 descargas a 50 km de cada una. Las distancias y los conteos distintos de los del 5 de octubre muestran que la consulta separa las horas.
+
+Estas cifras se verificaron el 12 de diciembre de 2026 a las 23:42 UTC. En ese momento `glm_flashes` tenía 84.943 registros, hasta la hora de las 22:00 UTC de ese día. La consulta anterior, sin filtro de hora, también daba cero en las 10 geometrías con esos registros, pero ese resultado puede cambiar a medida que la tarea programada agregue horas; por eso la consulta trabaja con una hora definida.
 
 ### Mapa de las descargas
 

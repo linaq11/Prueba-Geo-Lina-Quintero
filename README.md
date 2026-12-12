@@ -4,6 +4,42 @@ Este proyecto reúne las herramientas necesarias para almacenar, administrar y a
 
 Sobre este entorno se desarrollan dos procesos de análisis. El primero clasifica la amenaza de los focos de calor según su distancia a las geometrías de referencia. El segundo extrae, transforma y carga (ETL) los datos de descargas eléctricas detectadas por el sensor GLM del satélite GOES-19.
 
+## Requisitos previos
+
+Antes de comenzar, se necesita:
+
+- Una cuenta de AWS con permisos para crear y administrar instancias EC2.
+- AWS CLI v2 instalado y con una sesión iniciada. La instalación se describe en la [guía oficial de AWS](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+- Una terminal Bash. En Windows se puede utilizar Git Bash.
+- Las herramientas `ssh`, `scp` y `curl`.
+- Python 3 con las librerías de `analisis/requirements.txt`, para la Parte 3.
+- Una copia del repositorio en el equipo local.
+
+## Dónde ejecutar los comandos
+
+A lo largo de esta guía se utilizan dos entornos de trabajo. Cada bloque de comandos indica en cuál se ejecuta.
+
+| Entorno | Descripción |
+| --- | --- |
+| Equipo local | Computador desde el que se crea y administra la máquina virtual. |
+| Máquina virtual (VM) | Servidor de AWS al que se accede mediante SSH y donde se ejecutan Docker, PostGIS y pgAdmin. |
+
+Los valores entre los símbolos `<` y `>` deben reemplazarse por los datos correspondientes, sin incluir estos símbolos.
+
+| Valor | Significado |
+| --- | --- |
+| `<IP>` | Dirección IP pública de la máquina virtual. |
+| `<ID>` | Identificador de la instancia EC2. |
+| `<IP_VIEJA>` | Dirección IP del equipo que se desea retirar del grupo de seguridad. |
+
+`infra/crear_vm.sh` muestra la IP y el identificador de la instancia al terminar. También se pueden consultar en cualquier momento desde el equipo local:
+
+```bash
+aws ec2 describe-instances --profile keraunos --region us-east-1 \
+  --filters Name=tag:Name,Values=prueba-geo \
+  --query 'Reservations[0].Instances[0].[InstanceId,PublicIpAddress,State.Name]' --output text
+```
+
 ## Estructura del repositorio
 
 | Ruta | Contenido |
@@ -13,6 +49,7 @@ Sobre este entorno se desarrollan dos procesos de análisis. El primero clasific
 | `.env.example` | Plantilla de credenciales. Las credenciales reales se almacenan fuera del repositorio. |
 | `sql/` | Script de inicialización de PostGIS y creación de las tablas. |
 | `pgadmin/servers.json` | Configuración de la conexión entre pgAdmin y PostGIS. |
+| `analisis/` | Parte 3: generación de datos, clasificación de la amenaza, resultados y mapa. |
 
 ## Instalación desde cero
 
@@ -20,6 +57,7 @@ La configuración del entorno se realiza en dos etapas.
 
 1. **Creación de la máquina virtual (Parte 1).** Seguir las instrucciones de [`infra/README.md`](infra/README.md) para configurar la alerta de presupuesto, crear la máquina virtual con `infra/crear_vm.sh` y preparar el entorno con `infra/setup.sh`.
 2. **Configuración de la base de datos (Parte 2).** Una vez dentro de la máquina virtual, seguir las instrucciones de la siguiente sección.
+3. **Análisis de amenaza (Parte 3).** Seguir la sección [Parte 3](#parte-3-análisis-de-amenaza-por-distancia).
 
 ## Parte 2. Configuración de PostGIS y pgAdmin con Docker Compose
 
@@ -34,7 +72,17 @@ Docker Compose permite configurar y ejecutar ambos servicios desde un único arc
 
 ### 1. Puesta en marcha
 
-Una vez clonado o copiado el repositorio en la carpeta `~/prueba-geo` de la máquina virtual, ejecutar los siguientes comandos:
+Primero se copian a la máquina virtual los archivos de la Parte 2. Desde la carpeta principal del repositorio en el **equipo local**, ejecutar:
+
+```bash
+ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "mkdir -p ~/prueba-geo"
+scp -i ~/.ssh/prueba-geo.pem -r \
+  docker-compose.yml .env.example sql pgadmin \
+  ubuntu@<IP>:~/prueba-geo/
+ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP>
+```
+
+El último comando abre una sesión en la máquina virtual. Dentro de ella, en la **VM**, ejecutar:
 
 ```bash
 cd ~/prueba-geo
@@ -155,3 +203,222 @@ Las siguientes comprobaciones se realizaron en la máquina virtual el 12 de dici
 | Acceso mediante túnel SSH | Conexión exitosa a PostGIS y pgAdmin (HTTP 200). |
 | Persistencia de los datos | El registro de prueba se conservó después de detener y recrear los contenedores con `docker compose down` y `docker compose up`. |
 | Consumo de memoria con ambos servicios activos | 552 MB en uso, de 1,9 GB de memoria total. |
+
+## Parte 3. Análisis de amenaza por distancia
+
+Se clasifica el nivel de amenaza de 1.000 focos de calor según su distancia a la más cercana de 10 geometrías de referencia. La clasificación se calcula de dos formas independientes, en Python y en SQL sobre PostGIS, y se comparan los resultados.
+
+### Área de estudio
+
+Rectángulo de 1° × 1° en la Orinoquía, entre los departamentos de Meta y Casanare.
+
+| Límite | Valor (WGS 84, EPSG:4326) |
+| --- | --- |
+| Longitud mínima (oeste) | -72,5° |
+| Longitud máxima (este) | -71,5° |
+| Latitud mínima (sur) | 4,0° |
+| Latitud máxima (norte) | 5,0° |
+
+### Datos de entrada
+
+Las 10 geometrías de referencia son elementos reales de OpenStreetMap, elegidas al azar entre los que hay dentro del área de estudio: vías troncales, primarias, secundarias y terciarias, ríos, líneas de transmisión eléctrica y reservas naturales de la sociedad civil. Antes del sorteo se descartaron las vías de menos de 5 km (calles urbanas), las reservas de menos de 500 ha (no se distinguen a la escala del mapa) y las madreviejas (brazos abandonados de un río). De los 43 elementos con nombre quedaron 22 candidatos (12 ríos, 4 vías, 4 reservas y 2 líneas de transmisión). Entre ellos se hizo un muestreo aleatorio estratificado por tipo, con la semilla 2026 y una cuota fija para cada tipo: 3 vías, 3 ríos, 1 línea de transmisión y 3 áreas protegidas.
+
+Como las líneas de transmisión no tienen nombre en OpenStreetMap, se agruparon por tensión. Por eso la geometría «Línea de transmisión 115 kV» reúne todos los tramos de 115 kV del área, que forman tres trazados de entre 55 y 63 km, y no una sola línea.
+
+Los 1.000 focos de calor se generaron al azar dentro del área de estudio y no corresponden a incendios reales. Por eso los resultados permiten evaluar el procedimiento, pero no representan condiciones reales de amenaza en la Orinoquía.
+
+Las coordenadas originales se almacenaron en WGS 84 (EPSG:4326). Para calcular las distancias en metros se emplea el sistema de referencia proyectado MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377).
+
+`analisis/generar_datos.py` descarga los candidatos de la API Overpass de OpenStreetMap la primera vez y los guarda en `analisis/osm_area.geojson`. Las ejecuciones siguientes leen ese archivo, de modo que el resultado es el mismo aunque OpenStreetMap cambie. Los datos de entrada quedan en `analisis/entrada.gpkg`. Datos de OpenStreetMap © colaboradores de OpenStreetMap, licencia ODbL.
+
+| id | Tipo | Nombre | Geometría |
+| --- | --- | --- | --- |
+| 1 | vía | Algarrobo - Orocué | LineString |
+| 2 | vía | Maní - Aguazul | LineString |
+| 3 | vía | Ruta Nacional 40 | MultiLineString |
+| 4 | río | Río Guirripa | LineString |
+| 5 | río | Río Guirriro | LineString |
+| 6 | río | Río Muco | LineString |
+| 7 | red eléctrica | Línea de transmisión 115 kV | MultiLineString |
+| 8 | área protegida | Reserva Natural de la Sociedad Civil Corozito | Polygon |
+| 9 | área protegida | Reserva Natural de la Sociedad Civil El Tigrillo | Polygon |
+| 10 | área protegida | Reserva Natural de la Sociedad Civil Palmarito Casanare | Polygon |
+
+Los focos tienen fechas entre el 1 de enero y el 31 de marzo de 2026.
+
+Los mapas llevan además tres capas de contexto que no intervienen en el cálculo: los límites departamentales y municipales del IGAC (Cartografía Temática Municipal 2024), el modelo digital de elevación Copernicus GLO-30 a 90 m (`analisis/dem.tif`) y el relieve sombreado que se calcula de él. `analisis/contexto.py` las prepara a partir de la geodatabase del IGAC y del bucket público `copernicus-dem-30m` de AWS. Como los productos ya están en el repositorio, solo hace falta correrlo para regenerarlos.
+
+| Producto | Resolución | Sistema de referencia |
+|---|---|---|
+| Copernicus GLO-30 original | 1 segundo de arco (unos 30 m) | WGS 84 |
+| `analisis/dem.tif` | 90 m | EPSG:9377 |
+| `analisis/relieve.png` (mapa interactivo) | unos 180 m | WGS 84 |
+
+El relieve sombreado se calcula con luz desde el noroeste a 45° y con exageración vertical, porque la llanura casi no tiene pendiente: 8 en el mapa interactivo y 10 en la lámina, donde el sombreado va más tenue. Las teselas de Copernicus no traen valor de «sin dato», así que las celdas que ninguna cubre se marcan como tales al unirlas, para que no entren como cota 0. En el área, el DEM va de 122 a 988 m.
+
+### Clasificación de la amenaza
+
+El nivel de amenaza se asigna según los criterios de la prueba, que se basan exclusivamente en la proximidad espacial de cada foco a la geometría de referencia más cercana.
+
+| Distancia a la geometría más cercana | Nivel de amenaza |
+| --- | --- |
+| Menos de 500 m | Muy alta |
+| Desde 500 m hasta menos de 2.000 m | Alta |
+| Desde 2.000 m hasta 5.000 m, inclusive | Media |
+| Más de 5.000 m | Baja |
+
+Cuando un foco se encuentra dentro de un polígono, en su borde o sobre una línea, la distancia es de cero metros. En caso de empate entre dos o más geometrías, se selecciona aquella con el menor identificador.
+
+#### Método 1. Análisis espacial con GeoPandas y Shapely
+
+Para determinar el nivel de amenaza de cada foco de calor, se calculó la distancia mínima a las diez geometrías de referencia, correspondientes a vías, ríos, redes eléctricas y áreas protegidas.
+
+Las coordenadas originales, almacenadas en WGS 84 (EPSG:4326), se transformaron a MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377) para realizar los cálculos en metros. Para cada foco se seleccionó la geometría más cercana y se asignó el nivel de amenaza según los rangos de la tabla anterior.
+
+El script es `analisis/amenaza_geopandas.py`. Su resultado, `analisis/resultados_python.csv`, contiene un registro por cada foco de calor:
+
+| Campo | Descripción |
+| --- | --- |
+| `id` | Identificador del foco de calor. |
+| `distancia_m` | Distancia en metros a la geometría más cercana. |
+| `id_geometria_cercana` | Identificador de la geometría más cercana. |
+| `nivel_amenaza` | Categoría de amenaza asignada según la distancia. |
+
+#### Método 2. Análisis espacial con SQL y PostGIS
+
+El segundo método realiza el cálculo directamente en la base de datos mediante las funciones espaciales de PostGIS.
+
+Para cada foco de calor, se transforman las coordenadas al sistema de referencia EPSG:9377 mediante `ST_Transform` y se calcula la distancia a cada geometría de referencia con `ST_Distance`. La consulta selecciona la geometría más cercana y asigna el nivel de amenaza con los mismos rangos de distancia y el mismo criterio de desempate del Método 1.
+
+El script es `analisis/amenaza_postgis.sql`. Los resultados se almacenan en tres columnas de la tabla `focos_calor`:
+
+| Columna | Descripción |
+| --- | --- |
+| `distancia_m` | Distancia en metros a la geometría más cercana. |
+| `id_geometria_cercana` | Identificador de la geometría seleccionada. |
+| `nivel_amenaza` | Nivel de amenaza asignado según la distancia. |
+
+Al finalizar, el script muestra el número de focos de calor por nivel de amenaza.
+
+Los dos métodos comparten los datos de entrada, el sistema de referencia, los umbrales y el criterio de desempate. Por eso sus resultados pueden compararse foco por foco: cualquier diferencia se debería a la implementación y no a los criterios.
+
+La base de datos de PostGIS no incluye EPSG:9377. El script `sql/02_srid_9377.sql` lo registra en `spatial_ref_sys` al crear la base. En una base creada antes de agregar este script, se ejecuta a mano (ver el paso 4).
+
+### Ejecución
+
+Todos los comandos se ejecutan desde la carpeta principal del repositorio.
+
+1. **Generar los datos y clasificar con GeoPandas** (equipo local):
+
+   ```bash
+   pip install -r analisis/requirements.txt
+   python analisis/generar_datos.py
+   python analisis/amenaza_geopandas.py
+   ```
+
+2. **Abrir el túnel hacia PostGIS** (equipo local, en una terminal aparte que queda abierta):
+
+   ```bash
+   ssh -i ~/.ssh/prueba-geo.pem -N -L 5432:127.0.0.1:5432 ubuntu@<IP>
+   ```
+
+3. **Cargar los datos en PostGIS** (equipo local). En la Parte 2 la contraseña de la base de datos se guarda en la variable `POSTGRES_PASSWORD` del archivo `.env` de la VM. Los scripts de Python la leen de otra variable, `PGPASSWORD`, en el equipo local, por lo que primero hay que definirla. El siguiente comando la copia desde el `.env` de la VM sin mostrarla en pantalla ni dejarla escrita en el historial de la terminal:
+
+   ```bash
+   export PGPASSWORD="$(ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "grep '^POSTGRES_PASSWORD=' ~/prueba-geo/.env | cut -d= -f2")"
+   python analisis/cargar_postgis.py
+   ```
+
+   Si se conoce la contraseña, también se puede escribir de forma oculta:
+
+   ```bash
+   read -rsp "Contraseña de PostgreSQL: " PGPASSWORD
+   echo
+   export PGPASSWORD
+   ```
+
+   Cada ejecución de `cargar_postgis.py` reemplaza los datos de ambas tablas en una sola transacción: si la carga falla, se conservan los datos anteriores. Las columnas de resultados de `focos_calor` quedan vacías hasta ejecutar de nuevo `amenaza_postgis.sql` (paso 4).
+
+4. **Clasificar con SQL en PostGIS.** Desde el equipo local se copian los scripts a la VM:
+
+   ```bash
+   ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "mkdir -p ~/prueba-geo/analisis"
+   scp -i ~/.ssh/prueba-geo.pem sql/02_srid_9377.sql ubuntu@<IP>:~/prueba-geo/sql/
+   scp -i ~/.ssh/prueba-geo.pem analisis/amenaza_postgis.sql ubuntu@<IP>:~/prueba-geo/analisis/
+   ```
+
+   Y en la **VM** se ejecutan:
+
+   ```bash
+   cd ~/prueba-geo
+   docker compose exec -T db psql -U geo -d geo < sql/02_srid_9377.sql
+   docker compose exec -T db psql -U geo -d geo < analisis/amenaza_postgis.sql
+   ```
+
+5. **Comparar y generar los resultados** (equipo local, con el túnel abierto y `PGPASSWORD` definida):
+
+   ```bash
+   python analisis/resultados.py
+   ```
+
+6. **Generar la lámina cartográfica** (equipo local; no necesita el túnel, lee los GeoPackage):
+
+   ```bash
+   python analisis/lamina_amenaza.py
+   ```
+
+### Productos
+
+| Archivo | Contenido |
+| --- | --- |
+| `analisis/entrada.gpkg` | Datos de entrada: área de estudio, geometrías de referencia y focos de calor. |
+| `analisis/resultados_python.csv` | Clasificación calculada con GeoPandas. |
+| `analisis/resultados.gpkg` | Tablas `geometrias_referencia` y `focos_calor` exportadas desde PostGIS, con `distancia_m`, `id_geometria_cercana` y `nivel_amenaza`. |
+| `analisis/comparacion_conteos.csv` | Conteo por nivel de amenaza en cada forma de cálculo. |
+| `analisis/resumen_amenaza.csv` | Focos por nivel de amenaza y por geometría más cercana. |
+| `analisis/mapa_amenaza.png` | Mapa estático de los focos coloreados por nivel de amenaza. |
+| `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
+| `analisis/mapa_amenaza_lamina.png` | Lámina carta vertical para imprimir: mapa con grilla en EPSG:9377, rosa de los vientos y cajetín con escala, convenciones, resumen por nivel y sistema de referencia. |
+| `analisis/contexto.gpkg`, `analisis/dem.tif`, `analisis/relieve.png` | Capas de contexto de los mapas: límites del IGAC, DEM Copernicus en EPSG:9377 y relieve sombreado para el mapa interactivo. |
+| `analisis/mapa_amenaza_lamina_satelital.png` | La misma lámina sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
+
+### Resultados
+
+Las dos formas de cálculo dieron el mismo resultado. Ningún foco cambió de nivel ni de geometría más cercana, y la diferencia máxima de distancia entre GeoPandas y PostGIS fue menor a una millonésima de metro.
+
+| Nivel de amenaza | GeoPandas | PostGIS | Porcentaje |
+| --- | --- | --- | --- |
+| Muy alta | 39 | 39 | 3,9 % |
+| Alta | 89 | 89 | 8,9 % |
+| Media | 190 | 190 | 19,0 % |
+| Baja | 682 | 682 | 68,2 % |
+| Total | 1.000 | 1.000 | 100 % |
+
+Focos por geometría más cercana y nivel de amenaza:
+
+| id | Geometría | Tipo | Muy alta | Alta | Media | Baja | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Algarrobo - Orocué | vía | 4 | 6 | 13 | 63 | 86 |
+| 2 | Maní - Aguazul | vía | 1 | 6 | 16 | 109 | 132 |
+| 3 | Ruta Nacional 40 | vía | 7 | 21 | 52 | 145 | 225 |
+| 4 | Río Guirripa | río | 3 | 4 | 8 | 12 | 27 |
+| 5 | Río Guirriro | río | 0 | 4 | 8 | 1 | 13 |
+| 6 | Río Muco | río | 4 | 1 | 7 | 27 | 39 |
+| 7 | Línea de transmisión 115 kV | red eléctrica | 14 | 38 | 59 | 184 | 295 |
+| 8 | Reserva Natural de la Sociedad Civil Corozito | área protegida | 3 | 3 | 11 | 100 | 117 |
+| 9 | Reserva Natural de la Sociedad Civil El Tigrillo | área protegida | 1 | 2 | 11 | 24 | 38 |
+| 10 | Reserva Natural de la Sociedad Civil Palmarito Casanare | área protegida | 2 | 4 | 5 | 17 | 28 |
+| | Total | | 39 | 89 | 190 | 682 | 1.000 |
+
+![Mapa de amenaza de los focos de calor](analisis/mapa_amenaza.png)
+
+## Solución de errores frecuentes
+
+| Síntoma | Causa probable | Solución |
+| --- | --- | --- |
+| SSH responde `UNPROTECTED PRIVATE KEY FILE` o `Permission denied (publickey)` | Otros usuarios pueden leer la llave, o se usa una llave distinta | Restringir la llave con `chmod 400 ~/.ssh/prueba-geo.pem` (en Windows lo hace `crear_vm.sh` con `icacls`) y comprobar la ruta en `-i`. |
+| SSH se queda esperando hasta agotar el tiempo | Cambió la IP del equipo local, o la VM se reinició con otra IP pública | Ejecutar de nuevo `infra/crear_vm.sh`, que autoriza la IP actual y muestra la IP de la VM. |
+| `permission denied` al usar `docker` sin `sudo` | La sesión SSH se abrió antes de agregar el usuario al grupo `docker` | Cerrar la sesión SSH y volver a conectarse. |
+| `bind: Address already in use` al abrir un túnel | El puerto local ya está ocupado, por otro túnel o por un PostgreSQL local | Cerrar el otro túnel, o usar otro puerto local (por ejemplo `-L 15432:127.0.0.1:5432`) y definir `export PGPORT=15432`. |
+| `lamina_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows) | Apuntar `PROJ_DATA` a la carpeta `proj_data` del paquete `rasterio` instalado antes de ejecutar el script. |
+| Un cambio en `sql/` no se refleja en la base de datos | Los scripts de `sql/` solo se ejecutan cuando el volumen está vacío | Ejecutar el script a mano con `docker compose exec -T db psql -U geo -d geo < sql/<archivo>.sql`. |

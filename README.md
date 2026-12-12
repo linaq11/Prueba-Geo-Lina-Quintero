@@ -389,6 +389,7 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 | `analisis/resumen_amenaza.csv` | Focos por nivel de amenaza y por geometría más cercana. |
 | `analisis/mapa_amenaza.png` | Mapa estático de los focos coloreados por nivel de amenaza. |
 | `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
+| `analisis/plantilla_mapa.html` | Plantilla del mapa interactivo. `resultados.py` la completa con los datos y genera `mapa_amenaza.html`. |
 | `analisis/mapa_amenaza_relieve.png` | Mapa en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
 | `analisis/contexto.gpkg`, `analisis/dem.tif`, `analisis/relieve.png` | Capas de contexto de los mapas: límites del IGAC, DEM Copernicus en EPSG:9377 y relieve sombreado para el mapa interactivo. |
 | `analisis/mapa_amenaza_satelital.png` | El mismo mapa sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |

@@ -1,0 +1,21 @@
+# Secretos: nunca al repositorio
+.env
+.env.*
+!.env.example
+*.pem
+*.ppk
+*.key
+*accessKeys*.csv
+credentials
+
+# Entornos de Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Datos descargados (GLM en NetCDF y similares), solo en la raíz
+*.nc
+/datos/
+/data/

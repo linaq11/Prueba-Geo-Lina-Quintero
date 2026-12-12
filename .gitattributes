@@ -1,0 +1,5 @@
+# Todo lo que corre en la VM Linux o en contenedores necesita finales de línea LF
+* text=auto eol=lf
+*.png binary
+*.gpkg binary
+*.nc binary

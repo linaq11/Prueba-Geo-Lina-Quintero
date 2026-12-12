@@ -1,6 +1,6 @@
 # Prueba técnica 1. Entorno de datos geoespaciales en AWS
 
-Este proyecto reúne las herramientas necesarias para almacenar, administrar y analizar datos geoespaciales en AWS. Incluye la configuración de una máquina virtual, una base de datos espacial con PostGIS y una interfaz web de administración con pgAdmin.
+Este proyecto reúne las herramientas necesarias para almacenar, administrar y analizar datos geoespaciales en AWS. Incluye la configuración de una máquina virtual, una base de datos espacial con PostGIS y TimescaleDB y una interfaz web de administración con pgAdmin.
 
 Sobre este entorno se desarrollan dos procesos de análisis. El primero clasifica la amenaza de los focos de calor según su distancia a las geometrías de referencia. El segundo extrae, transforma y carga (ETL) los datos de descargas eléctricas detectadas por el sensor GLM del satélite GOES-19.
 
@@ -45,19 +45,21 @@ aws ec2 describe-instances --profile keraunos --region us-east-1 \
 | Ruta | Contenido |
 | --- | --- |
 | `infra/` | Scripts y documentación para crear y configurar la máquina virtual. |
-| `docker-compose.yml` | Configuración de los servicios PostGIS y pgAdmin. |
-| `.env.example` | Plantilla de credenciales. Las credenciales reales se almacenan fuera del repositorio. |
-| `sql/` | Script de inicialización de PostGIS y creación de las tablas. |
+| `docker-compose.yml` | Configuración de los servicios de base de datos, pgAdmin y ETL. |
+| `.env.example` | Plantilla de credenciales y del área de consulta del ETL. Las credenciales reales se almacenan fuera del repositorio. |
+| `sql/` | Scripts de inicialización de la base de datos y creación de las tablas. |
 | `pgadmin/servers.json` | Configuración de la conexión entre pgAdmin y PostGIS. |
 | `analisis/` | Parte 3: generación de datos, clasificación de la amenaza, resultados y mapa. |
+| `etl/` | Parte 4: ETL de descargas eléctricas GLM, imagen de Docker y consulta a 10 km. |
 
 ## Instalación desde cero
 
-La configuración del entorno se realiza en dos etapas.
+La configuración del entorno y los análisis se realizan en cuatro etapas.
 
 1. **Creación de la máquina virtual (Parte 1).** Seguir las instrucciones de [`infra/README.md`](infra/README.md) para configurar la alerta de presupuesto, crear la máquina virtual con `infra/crear_vm.sh` y preparar el entorno con `infra/setup.sh`.
 2. **Configuración de la base de datos (Parte 2).** Una vez dentro de la máquina virtual, seguir las instrucciones de la siguiente sección.
 3. **Análisis de amenaza (Parte 3).** Seguir la sección [Parte 3](#parte-3-análisis-de-amenaza-por-distancia).
+4. **ETL de descargas eléctricas (Parte 4).** Seguir la sección [Parte 4](#parte-4-etl-de-descargas-eléctricas-glm).
 
 ## Parte 2. Configuración de PostGIS y pgAdmin con Docker Compose
 
@@ -67,8 +69,11 @@ Docker Compose permite configurar y ejecutar ambos servicios desde un único arc
 
 | Servicio | Imagen de Docker | Dirección y puerto en la VM | Función |
 | --- | --- | --- | --- |
-| `db` | `postgis/postgis:17-3.5` | `127.0.0.1:5432` | Almacenamiento y consulta de datos espaciales con PostgreSQL 17 y PostGIS 3.5. |
+| `db` | `timescale/timescaledb-ha:pg17.12-ts2.32.3` | `127.0.0.1:5432` | Almacenamiento y consulta de datos espaciales y temporales con PostgreSQL 17, PostGIS 3.7 y TimescaleDB 2.32. |
 | `pgadmin` | `dpage/pgadmin4:9.19` | `127.0.0.1:5050` | Administración de la base de datos desde el navegador. |
+| `etl` | Imagen propia basada en `python:3.12-slim` | No publica puertos | ETL de descargas eléctricas de la Parte 4. Solo se ejecuta bajo demanda (ver [Parte 4](#parte-4-etl-de-descargas-eléctricas-glm)). |
+
+La base de datos usaba al principio la imagen `postgis/postgis:17-3.5`. Para la Parte 4 se cambió a `timescale/timescaledb-ha`, que incluye PostGIS y TimescaleDB. Esta imagen guarda los datos en `/home/postgres/pgdata`, por lo que se creó un volumen nuevo, `pgdata_ts`. Antes del cambio se respaldó la base con `pg_dump`; después se volvieron a cargar los datos de la Parte 3, y la clasificación en PostGIS dio el mismo resultado foco por foco que el archivo `analisis/resultados.gpkg`.
 
 ### 1. Puesta en marcha
 
@@ -108,8 +113,9 @@ Cada servicio cuenta con un volumen de almacenamiento independiente.
 
 | Volumen | Información almacenada |
 | --- | --- |
-| `pgdata` | Datos de PostgreSQL y PostGIS. |
+| `pgdata_ts` | Datos de PostgreSQL, PostGIS y TimescaleDB. |
 | `pgadmin_data` | Configuración de pgAdmin. |
+| `glm_datos` | Archivos NetCDF descargados por el ETL de la Parte 4. |
 
 Los volúmenes permiten conservar la información al detener, reiniciar o recrear los contenedores.
 
@@ -117,17 +123,21 @@ Los volúmenes permiten conservar la información al detener, reiniciar o recrea
 
 #### Inicialización de la base de datos
 
-La carpeta `sql/` se vincula al directorio `/docker-entrypoint-initdb.d` del contenedor de PostgreSQL. Cuando la base de datos se inicia por primera vez y el volumen está vacío, se ejecuta automáticamente el archivo `sql/01_extensiones_y_tablas.sql`.
+La carpeta `sql/` se vincula al directorio `/docker-entrypoint-initdb.d` del contenedor de PostgreSQL. Cuando la base de datos se inicia por primera vez y el volumen está vacío, se ejecutan automáticamente, en orden alfabético, los scripts de esa carpeta.
 
-Este script habilita la extensión PostGIS y crea las tres tablas necesarias para las siguientes partes de la prueba.
+| Archivo | Función |
+| --- | --- |
+| `01_extensiones_y_tablas.sql` | Habilita PostGIS y TimescaleDB y crea las tablas de la Parte 3. |
+| `02_srid_9377.sql` | Registra el sistema de referencia utilizado para calcular distancias en metros. |
+| `03_glm.sql` | Crea la tabla de descargas eléctricas, la convierte en hipertabla de TimescaleDB y crea su índice espacial. |
 
 | Tabla | Contenido | Parte |
 | --- | --- | --- |
 | `geometrias_referencia` | Líneas, multilíneas y polígonos utilizados para calcular distancias. | 3 |
 | `focos_calor` | Ubicación de los focos de calor, distancia a la geometría más cercana y nivel de amenaza. | 3 |
-| `glm_flashes` | Ubicación, fecha, hora, energía, área y archivo de origen de las descargas eléctricas. | 4 |
+| `glm_flashes` | Ubicación, fecha y hora, energía, área, indicador de calidad y archivo de origen de las descargas eléctricas. | 4 |
 
-En `glm_flashes`, la restricción `UNIQUE (archivo, flash_id)` impide registrar dos veces una descarga con el mismo identificador y archivo de origen. Esto permite volver a procesar un archivo sin duplicar sus registros cuando se utiliza `ON CONFLICT DO NOTHING`.
+En `glm_flashes`, la restricción `UNIQUE (archivo, flash_id, fecha_hora)` impide registrar dos veces la misma descarga. Esto permite volver a procesar un archivo sin duplicar sus registros cuando se utiliza `ON CONFLICT DO NOTHING`. La restricción incluye `fecha_hora` porque TimescaleDB exige que toda restricción de unicidad contenga la columna de partición temporal.
 
 #### Verificación automática de los servicios
 
@@ -191,18 +201,18 @@ Con el túnel activo, se utilizan los siguientes parámetros de conexión:
 
 ### 5. Verificación del funcionamiento
 
-Las siguientes comprobaciones se realizaron en la máquina virtual el 12 de diciembre de 2026.
+Las siguientes comprobaciones se realizaron en la máquina virtual el 12 de diciembre de 2026. Las que dicen «imagen anterior» se hicieron con `postgis/postgis:17-3.5` y no se repitieron después del cambio a `timescale/timescaledb-ha`; la configuración de puertos y volúmenes de pgAdmin no cambió.
 
 | Comprobación | Resultado |
 | --- | --- |
 | Estado de los servicios | PostgreSQL disponible (`healthy`) y pgAdmin en ejecución. |
-| Versión de PostGIS | 3.5.2 |
-| Creación automática de tablas | `focos_calor`, `geometrias_referencia` y `glm_flashes`. |
+| Versiones | PostgreSQL 17.12, PostGIS 3.7.0 y TimescaleDB 2.32.3. Con la imagen anterior, PostGIS 3.5.2. |
+| Creación automática de tablas | `focos_calor` y `geometrias_referencia`, y `glm_flashes` como hipertabla. |
 | Puertos habilitados en la máquina virtual | `127.0.0.1:5432` y `127.0.0.1:5050`. |
 | Acceso directo desde internet | Puertos 5432 y 5050 cerrados. |
-| Acceso mediante túnel SSH | Conexión exitosa a PostGIS y pgAdmin (HTTP 200). |
-| Persistencia de los datos | El registro de prueba se conservó después de detener y recrear los contenedores con `docker compose down` y `docker compose up`. |
-| Consumo de memoria con ambos servicios activos | 552 MB en uso, de 1,9 GB de memoria total. |
+| Acceso mediante túnel SSH | Conexión exitosa a PostGIS, usada para cargar los datos de la Parte 3, y a pgAdmin (HTTP 200, imagen anterior). |
+| Persistencia de los datos | El registro de prueba se conservó después de detener y recrear los contenedores con `docker compose down` y `docker compose up` (imagen anterior). |
+| Consumo de memoria con ambos servicios activos | 145 MiB PostgreSQL y 237 MiB pgAdmin (`docker stats`); 781 MiB en uso en todo el sistema, de 1,9 GiB (`free -h`). Con la imagen anterior, 552 MB en uso. |
 
 ## Parte 3. Análisis de amenaza por distancia
 
@@ -412,6 +422,149 @@ Focos por geometría más cercana y nivel de amenaza:
 
 ![Mapa de amenaza de los focos de calor](analisis/mapa_amenaza.png)
 
+## Parte 4. ETL de descargas eléctricas GLM
+
+El proceso ETL (extracción, transformación y carga) descarga, prepara y almacena en PostGIS las descargas eléctricas detectadas por el sensor GLM del satélite GOES-19. Los datos provienen del almacenamiento público de la NOAA en AWS, `s3://noaa-goes19/GLM-L2-LCFA`, que se consulta sin cuenta de AWS.
+
+### Archivos
+
+| Archivo | Función |
+| --- | --- |
+| `etl/glm_etl.py` | Script del ETL. |
+| `etl/requirements.txt` | Dependencias de Python con versiones fijas. |
+| `etl/Dockerfile` | Imagen del ETL, basada en `python:3.12-slim`, que corre con un usuario sin privilegios. |
+| `.dockerignore` | Excluye de la construcción de la imagen las credenciales, las llaves y los archivos NetCDF. |
+| `sql/03_glm.sql` | Tabla `glm_flashes`. El ETL lo ejecuta al comenzar cada corrida. |
+| `infra/cron_glm.sh` | Ejecución automática cada hora mediante `cron`. |
+| `etl/flashes_10km.sql` | Consulta opcional de descargas a 10 km de las geometrías de la Parte 3. |
+
+### Etapas
+
+| Etapa | Procedimiento |
+| --- | --- |
+| Extracción | Lista los archivos de la hora en el bucket, organizado por año, día del año y hora UTC, y los descarga. Una hora completa tiene 180 archivos de 20 segundos; si hay menos, el ETL lo advierte y procesa los disponibles. Un archivo ya descargado se reutiliza solo si su tamaño coincide con el del bucket, de modo que una descarga interrumpida se repite. |
+| Transformación | Lee cada archivo con `xarray`, que aplica los factores de escala y los valores de relleno, y conserva las descargas dentro del área de consulta. De cada una toma la latitud, la longitud, la energía, el área, el indicador de calidad y la fecha y hora del primer evento en UTC. |
+| Carga | Inserta los registros con `ON CONFLICT DO NOTHING` en una sola transacción. Si la carga falla, no queda ningún registro de esa corrida. |
+
+Cada ejecución informa los archivos procesados, las descargas leídas, las que quedaron dentro del área de consulta y los registros nuevos.
+
+### Parámetros
+
+La fecha, la hora y el área de consulta se indican por argumento o por variable de entorno; el argumento tiene prioridad. Ninguno está fijo en el código.
+
+| Argumento | Variable de entorno | Descripción | Ejemplo |
+| --- | --- | --- | --- |
+| `--fecha` | `GLM_FECHA` | Fecha en UTC. | `2026-10-05` |
+| `--hora` | `GLM_HORA` | Hora en UTC, de 0 a 23. | `20` |
+| `--bbox` | `GLM_BBOX` | Límites del área en grados: oeste,sur,este,norte. | `-82,-4.3,-66.8,13.5` |
+| `--carpeta` | `GLM_DIR` | Carpeta de descarga. En el contenedor es `/datos`. | `datos_glm` |
+| `--borrar` | | Elimina los archivos NetCDF de la hora al terminar la carga. | |
+
+El área de `.env.example` comprende Colombia continental, San Andrés y Providencia. Al ser un rectángulo, también incluye sectores de países vecinos y zonas marítimas.
+
+### Tabla `glm_flashes`
+
+| Campo | Descripción |
+| --- | --- |
+| `archivo` | Nombre del archivo NetCDF de origen. |
+| `flash_id` | Identificador de la descarga dentro del archivo. |
+| `fecha_hora` | Fecha y hora del primer evento de la descarga, en UTC. |
+| `energia_j` | Energía radiante, en julios. |
+| `area_m2` | Área de la descarga, en metros cuadrados. |
+| `calidad` | Indicador de calidad del producto (0 indica buena calidad). Se conserva sin filtrar. |
+| `geom` | Centroide de la descarga, en WGS 84 (EPSG:4326). |
+
+La tabla es una hipertabla de TimescaleDB con particiones de un día y tiene un índice espacial GiST.
+
+### Ejecución
+
+Desde la carpeta principal del repositorio en el **equipo local**, se copian los archivos de la Parte 4 a la máquina virtual:
+
+```bash
+ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "mkdir -p ~/prueba-geo/etl ~/prueba-geo/infra"
+scp -i ~/.ssh/prueba-geo.pem docker-compose.yml .dockerignore ubuntu@<IP>:~/prueba-geo/
+scp -i ~/.ssh/prueba-geo.pem sql/03_glm.sql ubuntu@<IP>:~/prueba-geo/sql/
+scp -i ~/.ssh/prueba-geo.pem etl/glm_etl.py etl/requirements.txt etl/Dockerfile etl/flashes_10km.sql ubuntu@<IP>:~/prueba-geo/etl/
+scp -i ~/.ssh/prueba-geo.pem infra/cron_glm.sh ubuntu@<IP>:~/prueba-geo/infra/
+```
+
+En la **VM**, si el archivo `.env` se creó antes de la Parte 4, se le agrega el área de consulta. Después se construye la imagen y se procesa una hora:
+
+```bash
+cd ~/prueba-geo
+grep -q '^GLM_BBOX=' .env || echo 'GLM_BBOX=-82,-4.3,-66.8,13.5' >> .env
+docker compose build etl
+docker compose run --rm etl --fecha 2026-10-05 --hora 20
+```
+
+Al terminar, Docker elimina el contenedor del ETL. Los registros quedan en PostgreSQL y los archivos descargados en el volumen `glm_datos`, salvo que se use `--borrar`. Para comprobar la idempotencia se repite el mismo comando: la segunda corrida debe informar `Registros nuevos: 0`.
+
+### Resultados de la ejecución
+
+Se procesó el 5 de octubre de 2026 entre las 20:00 y las 21:00 UTC, el 12 de diciembre de 2026 en la máquina virtual.
+
+| Resultado | Primera corrida | Segunda corrida |
+| --- | --- | --- |
+| Archivos procesados | 180 de 180 | 180 (0 descargados de nuevo) |
+| Descargas leídas, disco completo | 191.000 | 191.000 |
+| Descargas dentro del área de consulta | 27.881 | 27.881 |
+| Registros nuevos | 27.881 | 0 |
+| Duración, del inicio al resumen del registro | 10 s | 8 s |
+
+Otros datos de la tabla después de las dos corridas:
+
+- 27.881 registros de 180 archivos, en una sola partición de TimescaleDB.
+- Indicador de calidad: 27.853 registros con 0 (buena calidad) y 28 con 3, que corresponde a descargas con más eventos que el umbral del producto.
+- 8 registros tienen la hora del primer evento a las 19:59:59 UTC, antes del inicio de la hora. El ETL define la hora por los archivos y no por la hora de cada descarga: el primer archivo de la hora empieza a las 20:00:00 y contiene descargas cuyo primer evento ocurrió segundos antes.
+
+### Automatización con cron
+
+El script `infra/cron_glm.sh` procesa la hora UTC anterior y elimina los NetCDF al terminar, porque cada hora ocupa unos 70 MB. Se programa en el minuto 10 de cada hora para dejar un margen a la publicación de los archivos. Por ejemplo, la ejecución de las 22:10 UTC procesa las descargas de 21:00 a 22:00 UTC.
+
+En la **VM**, se abre el editor de tareas programadas:
+
+```bash
+crontab -e
+```
+
+Se agrega la siguiente línea y se guardan los cambios:
+
+```text
+10 * * * * bash /home/ubuntu/prueba-geo/infra/cron_glm.sh >> /home/ubuntu/glm_cron.log 2>&1
+```
+
+Para comprobar que la tarea quedó registrada y revisar las últimas ejecuciones:
+
+```bash
+crontab -l
+tail -n 20 ~/glm_cron.log
+```
+
+La tarea solo corre mientras la máquina virtual está encendida, y procesa únicamente la hora anterior: no recupera las horas en que la máquina estuvo apagada.
+
+### Consulta de descargas a 10 km de las geometrías de la Parte 3
+
+La consulta `etl/flashes_10km.sql` cuenta cuántas descargas se encuentran a una distancia de hasta 10 km de cada geometría de referencia, con `ST_DWithin` en EPSG:9377. El `LEFT JOIN` conserva las geometrías sin descargas cercanas, con conteo cero. A diferencia de la Parte 3, una misma descarga puede contarse en varias geometrías.
+
+```bash
+docker compose exec -T db psql -U geo -d geo < etl/flashes_10km.sql
+```
+
+Con la hora procesada, las 10 geometrías tienen cero descargas a 10 km. Para comprobar que el resultado no se debe a un error de la consulta, se calculó la distancia a la descarga más cercana y el número de descargas a 50 km:
+
+| id | Geometría | Descarga más cercana (km) | Descargas a 50 km |
+| --- | --- | --- | --- |
+| 1 | Algarrobo - Orocué | 44,8 | 2 |
+| 2 | Maní - Aguazul | 84,7 | 0 |
+| 3 | Ruta Nacional 40 | 31,3 | 80 |
+| 4 | Río Guirripa | 40,7 | 2 |
+| 5 | Río Guirriro | 51,9 | 0 |
+| 6 | Río Muco | 36,9 | 35 |
+| 7 | Línea de transmisión 115 kV | 14,5 | 232 |
+| 8 | Reserva Natural de la Sociedad Civil Corozito | 67,4 | 0 |
+| 9 | Reserva Natural de la Sociedad Civil El Tigrillo | 23,5 | 220 |
+| 10 | Reserva Natural de la Sociedad Civil Palmarito Casanare | 54,5 | 0 |
+
 ## Solución de errores frecuentes
 
 | Síntoma | Causa probable | Solución |
@@ -420,5 +573,5 @@ Focos por geometría más cercana y nivel de amenaza:
 | SSH se queda esperando hasta agotar el tiempo | Cambió la IP del equipo local, o la VM se reinició con otra IP pública | Ejecutar de nuevo `infra/crear_vm.sh`, que autoriza la IP actual y muestra la IP de la VM. |
 | `permission denied` al usar `docker` sin `sudo` | La sesión SSH se abrió antes de agregar el usuario al grupo `docker` | Cerrar la sesión SSH y volver a conectarse. |
 | `bind: Address already in use` al abrir un túnel | El puerto local ya está ocupado, por otro túnel o por un PostgreSQL local | Cerrar el otro túnel, o usar otro puerto local (por ejemplo `-L 15432:127.0.0.1:5432`) y definir `export PGPORT=15432`. |
-| `lamina_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows) | Apuntar `PROJ_DATA` a la carpeta `proj_data` del paquete `rasterio` instalado antes de ejecutar el script. |
+| `lamina_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` en la terminal con la carpeta `proj_data` del paquete `rasterio` instalado. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
 | Un cambio en `sql/` no se refleja en la base de datos | Los scripts de `sql/` solo se ejecutan cuando el volumen está vacío | Ejecutar el script a mano con `docker compose exec -T db psql -U geo -d geo < sql/<archivo>.sql`. |

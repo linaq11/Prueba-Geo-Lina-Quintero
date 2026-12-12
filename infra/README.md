@@ -1,18 +1,17 @@
-# Parte 1: máquina virtual en AWS
+# Parte 1. Creación y configuración de la máquina virtual en AWS
 
-Dos scripts dejan la VM lista para la Parte 2:
+Para ejecutar la Parte 2 de la prueba, se configuró una máquina virtual (VM) en Amazon Web Services (AWS). El proceso se automatizó mediante dos scripts que permiten reproducir la configuración y reutilizar los recursos existentes.
 
-| Script | Dónde se corre | Qué hace |
+| Script | Dónde se ejecuta | Función |
 | --- | --- | --- |
-| `crear_vm.sh` | En el equipo local, con el AWS CLI v2 | Crea la llave SSH, el grupo de seguridad y la instancia EC2 |
-| `setup.sh` | Dentro de la VM, con `sudo` | Instala Docker y Compose, habilita Docker sin `sudo` y crea el swap |
+| `crear_vm.sh` | Equipo local, con AWS CLI v2 | Crea la máquina virtual, la llave de acceso y las reglas de seguridad. |
+| `setup.sh` | Máquina virtual, con permisos de administrador | Instala Docker y Docker Compose, configura los permisos de usuario y habilita memoria adicional en disco. |
 
-Los dos se pueden volver a correr: reutilizan lo que ya existe.
+## 1. Requisitos previos
 
-## 0. Antes de lanzar nada
+Antes de crear la máquina virtual, se configuró una alerta de presupuesto mensual de USD 5 en AWS Budgets, con notificación por correo electrónico para hacer seguimiento al consumo.
 
-1. Alerta de presupuesto de USD 5 en AWS Budgets: plantilla *Presupuesto de costos mensual*, monto 5, alerta por correo.
-2. AWS CLI v2 con sesión iniciada en el perfil que se vaya a usar:
+También se configuró AWS CLI v2, la herramienta que permite administrar los recursos de AWS desde la terminal, y se verificó el acceso a la cuenta.
 
 ```bash
 aws configure set region us-east-1 --profile keraunos
@@ -20,42 +19,56 @@ aws login --region us-east-1 --profile keraunos
 aws sts get-caller-identity --profile keraunos
 ```
 
-## 1. Crear la infraestructura
+## 2. Creación de la máquina virtual
+
+Desde la carpeta principal del repositorio, se ejecuta el siguiente comando:
 
 ```bash
 PERFIL=keraunos bash infra/crear_vm.sh
 ```
 
-El script toma la IP pública del equipo desde `https://checkip.amazonaws.com` y al final imprime el comando de conexión. Las variables `PERFIL`, `REGION`, `NOMBRE`, `TIPO`, `DISCO_GB` y `LLAVE` cambian los valores por defecto.
+El script identifica automáticamente la dirección IP pública del equipo mediante `https://checkip.amazonaws.com`, configura los permisos de acceso y, al finalizar, muestra el comando para conectarse a la máquina virtual.
+
+### Configuración de la máquina virtual
 
 | Recurso | Configuración |
 | --- | --- |
-| Región | `us-east-1` |
-| Imagen | Ubuntu Server 24.04 LTS, la vigente que Canonical publica en SSM (`/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`) |
-| Tipo | `t3.small` (2 vCPU, 2 GB de RAM), elegible para la capa gratuita |
-| Disco | 20 GB gp3, se borra al terminar la instancia |
-| Créditos de CPU | `standard`: al agotarlos la CPU se limita en vez de facturar créditos extra |
-| Metadatos | IMDSv2 obligatorio (`HttpTokens=required`) |
-| Llave SSH | `ed25519`, guardada en `~/.ssh/prueba-geo.pem`, fuera del repositorio |
+| Región | `us-east-1` (Norte de Virginia) |
+| Sistema operativo | Ubuntu Server 24.04 LTS |
+| Tipo de instancia | `t3.small`, con 2 procesadores virtuales y 2 GB de RAM, elegible para la capa gratuita |
+| Almacenamiento | Disco de 20 GB de tipo gp3, que se elimina al terminar la instancia. |
+| Consumo de CPU | Modo `standard`, que limita el rendimiento al agotar los créditos disponibles para evitar cargos adicionales por CPU. |
+| Protección de metadatos | IMDSv2 obligatorio (`HttpTokens=required`). |
+| Llave de acceso SSH | Tipo `ed25519`, almacenada en `~/.ssh/prueba-geo.pem`, fuera del repositorio. |
 
-### Grupo de seguridad `prueba-geo-sg`
+El script obtiene la imagen oficial más reciente de Ubuntu Server 24.04 LTS publicada por Canonical a través de AWS Systems Manager (SSM).
 
-| Puerto | Origen | Motivo |
+```text
+/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+```
+
+Los valores predeterminados se pueden modificar mediante las variables `PERFIL`, `REGION`, `NOMBRE`, `TIPO`, `DISCO_GB` y `LLAVE`.
+
+### Seguridad y acceso
+
+El grupo de seguridad `prueba-geo-sg` permite únicamente la conexión remota desde la dirección IP pública del equipo autorizado.
+
+| Puerto | Acceso permitido | Finalidad |
 | --- | --- | --- |
-| 22/tcp | IP pública del equipo, `/32` | Administración por SSH con llave |
+| 22/TCP | IP pública del equipo (`/32`) | Conexión remota mediante SSH y llave privada. |
 
-No hay ninguna otra regla de entrada. El 5432 de PostgreSQL no se abre, y tampoco puertos web: pgAdmin y cualquier servicio web de la Parte 2 se usan por túnel SSH.
+La base de datos PostgreSQL (puerto 5432) y los servicios web de la Parte 2 permanecen cerrados al acceso público. Para utilizar pgAdmin y los demás servicios web, se establece un túnel SSH que permite acceder a ellos de forma remota mediante la conexión segura existente.
 
-Si la IP del equipo cambia, SSH deja de responder. Se agrega la IP nueva volviendo a correr `crear_vm.sh`, y la regla vieja se borra con:
+Si cambia la dirección IP del equipo, es necesario ejecutar nuevamente `crear_vm.sh` para autorizar la nueva dirección y eliminar la anterior con el siguiente comando:
 
 ```bash
 aws ec2 revoke-security-group-ingress --profile keraunos --region us-east-1 \
   --group-name prueba-geo-sg --protocol tcp --port 22 --cidr <IP_VIEJA>/32
 ```
 
-## 2. Preparar la VM
+## 3. Preparación del entorno de trabajo
 
-Desde la raíz del repositorio, con la IP que imprimió `crear_vm.sh`:
+Una vez creada la máquina virtual, se copia y ejecuta el script `setup.sh`. Para ello, se reemplaza `<IP>` por la dirección pública de la máquina virtual que proporcionó el script anterior.
 
 ```bash
 scp -i ~/.ssh/prueba-geo.pem infra/setup.sh ubuntu@<IP>:~/
@@ -64,16 +77,18 @@ sudo bash setup.sh
 exit
 ```
 
-`setup.sh` hace lo siguiente:
+El script realiza cuatro tareas:
 
-1. Espera a que cloud-init termine, para no chocar con el bloqueo de `apt` en una VM recién creada.
-2. Instala `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin` y `docker-compose-plugin` desde el repositorio oficial de Docker.
-3. Agrega al usuario que lo llamó (`ubuntu`) al grupo `docker`. Pertenecer a ese grupo equivale a tener permisos de root sobre la máquina.
-4. Crea `/swapfile` de 2 GB y lo registra en `/etc/fstab` para que sobreviva a los reinicios.
+1. **Espera a que finalice la configuración inicial de Ubuntu** para evitar conflictos durante la instalación de programas.
+2. **Instala Docker y Docker Compose** desde el repositorio oficial. Estas herramientas permiten ejecutar los servicios de la Parte 2 en contenedores.
+3. **Configura los permisos del usuario `ubuntu`** para ejecutar Docker sin escribir `sudo` en cada comando. El grupo `docker` otorga privilegios equivalentes a los de un administrador.
+4. **Habilita 2 GB de memoria de intercambio (*swap*)** para que el sistema pueda utilizar parte del disco cuando la memoria RAM sea insuficiente. Esta configuración se conserva después de reiniciar la máquina.
 
-Hay que salir y volver a entrar por SSH para que el grupo `docker` se active.
+Para aplicar los nuevos permisos de Docker, es necesario cerrar la sesión y volver a conectarse.
 
-## 3. Verificación
+## 4. Verificación de la instalación
+
+Para comprobar el funcionamiento de Docker y consultar la memoria disponible, se ejecutan los siguientes comandos:
 
 ```bash
 ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP>
@@ -81,28 +96,39 @@ docker run --rm hello-world
 free -h
 ```
 
-Resultado en la VM de la prueba (2026-12-12):
+La prueba `hello-world` permite comprobar que Docker puede descargar y ejecutar un contenedor sin permisos adicionales.
+
+### Resultados obtenidos el 12 de diciembre de 2026
 
 | Comprobación | Resultado |
 | --- | --- |
-| Sistema | Ubuntu 24.04.5 LTS |
-| `docker --version` | 29.10.2 |
-| `docker compose version` | v5.8.1 |
-| `docker run --rm hello-world` sin `sudo` | "Hello from Docker!" |
-| Grupos del usuario `ubuntu` | incluye `docker` |
-| `swapon --show` | `/swapfile`, 2G |
-| `/etc/fstab` | `/swapfile none swap sw 0 0` |
+| Sistema operativo | Ubuntu 24.04.5 LTS |
+| Versión de Docker | 29.10.2 |
+| Versión de Docker Compose | v5.8.1 |
+| Ejecución de Docker sin `sudo` | Correcta (`Hello from Docker!`) |
+| Permisos del usuario `ubuntu` | Pertenece al grupo `docker` |
+| Memoria de intercambio | 2 GB en `/swapfile` |
+| Persistencia de la memoria de intercambio | Configurada en `/etc/fstab` mediante `/swapfile none swap sw 0 0` |
 
-## 4. Costos y apagado
+## 5. Control de costos y apagado
 
-La instancia se detiene al terminar cada sesión de trabajo. Detenida, deja de cobrar CPU y la IP pública, y solo cobra el disco:
+Para reducir los costos, la máquina virtual se detiene al finalizar cada sesión de trabajo. Mientras permanece detenida, se mantiene el cobro por almacenamiento del disco.
+
+**Detener la máquina virtual**
 
 ```bash
-aws ec2 stop-instances  --profile keraunos --region us-east-1 --instance-ids <ID>
+aws ec2 stop-instances --profile keraunos --region us-east-1 --instance-ids <ID>
+```
+
+**Iniciar la máquina virtual**
+
+```bash
 aws ec2 start-instances --profile keraunos --region us-east-1 --instance-ids <ID>
 ```
 
-Al encenderla de nuevo la IP pública cambia. Para consultarla:
+En ambos comandos, se reemplaza `<ID>` por el identificador de la instancia.
+
+Al volver a iniciar la máquina, AWS le asigna una nueva dirección IP pública. Esta se puede consultar con el siguiente comando:
 
 ```bash
 aws ec2 describe-instances --profile keraunos --region us-east-1 \

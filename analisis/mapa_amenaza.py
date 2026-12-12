@@ -1,4 +1,4 @@
-"""Genera dos mapas para impresión con los resultados del análisis de amenaza.
+"""Genera dos mapas con los resultados del análisis de amenaza.
 
 Los mapas se elaboran en tamaño carta y orientación vertical. Cada uno incluye
 el título, la escala, las fuentes de información, las convenciones, el número
@@ -17,11 +17,11 @@ descargar los mapas base de Esri.
 
 Se generan dos versiones:
 
-- mapa_amenaza_impresion.png: mapa base gris claro con relieve sombreado.
-- mapa_amenaza_impresion_satelital.png: imagen satelital con una capa blanca
+- mapa_amenaza_relieve.png: mapa base gris claro con relieve sombreado.
+- mapa_amenaza_satelital.png: imagen satelital con una capa blanca
   semitransparente para facilitar la lectura de los elementos del mapa.
 
-Uso: python analisis/mapa_impresion_amenaza.py
+Uso: python analisis/mapa_amenaza.py
 """
 
 from datetime import date
@@ -63,7 +63,7 @@ COLOR_NIVEL = {
     "Baja": "#94a3b8"
 }
 
-# Configuración de las dos versiones del mapa para impresión.
+# Configuración de las dos versiones del mapa.
 # El mapa gris conserva su fondo original. En la versión satelital se aclara
 # la imagen para destacar los focos de calor y las geometrías de referencia.
 # Las variables velo_dentro y velo_fuera controlan la opacidad de la capa
@@ -76,7 +76,7 @@ VARIANTES = {
         velo_dentro=0.0,
         velo_fuera=0.0,
         relieve=True,
-        salida="mapa_amenaza_impresion.png"
+        salida="mapa_amenaza_relieve.png"
     ),
     "satelital": dict(
         fuente=cx.providers.Esri.WorldImagery,
@@ -85,7 +85,7 @@ VARIANTES = {
         velo_dentro=0.45,
         velo_fuera=0.75,
         relieve=False,
-        salida="mapa_amenaza_impresion_satelital.png"
+        salida="mapa_amenaza_satelital.png"
     ),
 }
 
@@ -394,8 +394,8 @@ def barra_escala(fig, escala, xc, y):
 def relieve(ax):
     """Genera el relieve sombreado a partir del modelo de elevación Copernicus.
 
-    El mapa para impresión utiliza una exageración vertical de diez veces y una opacidad
-    del 30 % para resaltar las variaciones del terreno a la escala de impresión.
+    El mapa utiliza una exageración vertical de diez veces y una opacidad
+    del 30 % para resaltar las variaciones del terreno a la escala del mapa.
     En el mapa interactivo se utiliza una exageración vertical de ocho veces.
     """
 
@@ -494,7 +494,7 @@ def limites_admin(ax):
 
 
 def dibujar_mapa(fig, area, geometrias, focos, var):
-    """Dibuja las capas del mapa y determina la escala de impresión."""
+    """Dibuja las capas del mapa y determina la escala del mapa."""
 
     ax = fig.add_axes([MX, MY, MW, MH])
 
@@ -910,7 +910,7 @@ def dibujar_recuadro_informacion(fig, focos, escala, var):
 
 
 def main():
-    """Lee las capas de entrada y genera las dos versiones del mapa para impresión."""
+    """Lee las capas de entrada y genera las dos versiones del mapa."""
 
     plt.rcParams["font.family"] = "Arial"
 
@@ -930,7 +930,7 @@ def main():
         layer="focos_calor"
     ).to_crs(CRS)
 
-    # Genera un mapa para impresión con cada mapa base.
+    # Genera un mapa con cada mapa base.
     for var in VARIANTES.values():
 
         fig = plt.figure(figsize=(W, H), facecolor="white")

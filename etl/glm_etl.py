@@ -23,14 +23,20 @@ GLM_HORA y GLM_BBOX. Los valores indicados en el comando tienen prioridad.
 La conexión a PostgreSQL utiliza las variables de entorno PGHOST, PGPORT,
 PGDATABASE, PGUSER y PGPASSWORD.
 
-Ejemplo de ejecución:
+Cada hora procesada queda registrada en la tabla glm_horas. Con la opción
+--pendientes N, el ETL revisa las N horas anteriores a la hora actual y
+procesa las que no están registradas o quedaron incompletas, por ejemplo
+porque la máquina virtual estuvo apagada o los archivos se publicaron tarde.
+
+Ejemplos de ejecución:
     python etl/glm_etl.py --fecha 2026-10-15 --hora 21 --bbox=-82,-4.3,-66.8,13.5
+    python etl/glm_etl.py --pendientes 24 --bbox=-82,-4.3,-66.8,13.5
 """
 
 import argparse
 import logging
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -93,27 +99,44 @@ def argumentos():
         help="Elimina los archivos NetCDF procesados al finalizar la carga."
     )
 
+    p.add_argument(
+        "--pendientes",
+        type=int,
+        metavar="N",
+        help=(
+            "Procesa las horas no registradas o incompletas entre las N horas "
+            "anteriores a la hora actual. Reemplaza a --fecha y --hora."
+        )
+    )
+
     a = p.parse_args()
 
-    # Comprueba que se hayan definido los tres parámetros obligatorios.
-    for nombre in ("fecha", "hora", "bbox"):
+    # Sin --pendientes, la fecha y la hora son obligatorias.
+    # El área de consulta es obligatoria en los dos modos.
+    obligatorios = ("bbox",) if a.pendientes is not None else ("fecha", "hora", "bbox")
+
+    for nombre in obligatorios:
         if getattr(a, nombre) is None:
             p.error(
                 f"Falta el parámetro --{nombre} "
                 f"o la variable de entorno GLM_{nombre.upper()}."
             )
 
+    if a.pendientes is not None and not 1 <= a.pendientes <= 168:
+        p.error("--pendientes debe estar entre 1 y 168 horas.")
+
     # Convierte los parámetros al tipo de dato correspondiente.
     try:
-        a.fecha = date.fromisoformat(a.fecha)
-        a.hora = int(a.hora)
+        if a.pendientes is None:
+            a.fecha = date.fromisoformat(a.fecha)
+            a.hora = int(a.hora)
         a.bbox = tuple(float(v) for v in a.bbox.split(","))
 
     except ValueError as e:
         p.error(f"Parámetro inválido: {e}")
 
     # Verifica que la hora y las coordenadas estén dentro de los rangos válidos.
-    if not 0 <= a.hora <= 23:
+    if a.pendientes is None and not 0 <= a.hora <= 23:
         p.error("La hora debe estar entre 0 y 23.")
 
     if len(a.bbox) != 4:
@@ -317,48 +340,100 @@ def cargar(con, filas):
     return len(nuevas)
 
 
-def main():
-    """Ejecuta la extracción, transformación y carga de las descargas eléctricas."""
+def registrar_hora(con, inicio, archivos, leidos, filtrados, insertados):
+    """Registra la hora procesada en glm_horas, o actualiza su registro si ya existía."""
 
-    # Registra la fecha, la hora y el estado de cada etapa del proceso.
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s"
-    )
+    with con.cursor() as cur:
+        cur.execute(
+            "INSERT INTO glm_horas "
+            "(hora_utc, archivos, descargas_leidas, descargas_area, "
+            "registros_nuevos, completa) "
+            "VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (hora_utc) DO UPDATE SET "
+            "archivos = EXCLUDED.archivos, "
+            "descargas_leidas = EXCLUDED.descargas_leidas, "
+            "descargas_area = EXCLUDED.descargas_area, "
+            "registros_nuevos = EXCLUDED.registros_nuevos, "
+            "completa = EXCLUDED.completa, "
+            "procesada_en = now()",
+            (
+                inicio,
+                archivos,
+                leidos,
+                filtrados,
+                insertados,
+                archivos >= ARCHIVOS_POR_HORA
+            )
+        )
 
-    a = argumentos()
+
+def horas_pendientes(con, n):
+    """Devuelve las horas, entre las n anteriores a la actual, que no están completas.
+
+    Cada hora va con el número de archivos procesados en su última ejecución,
+    o None si nunca se procesó.
+    """
+
+    # La hora en curso no se incluye porque sus archivos todavía se están publicando.
+    actual = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    candidatas = [actual - timedelta(hours=k) for k in range(n, 0, -1)]
+
+    with con.cursor() as cur:
+        cur.execute(
+            "SELECT hora_utc, archivos, completa FROM glm_horas WHERE hora_utc >= %s",
+            (candidatas[0],)
+        )
+        registro = {fila[0]: (fila[1], fila[2]) for fila in cur.fetchall()}
+
+    return [
+        (h, registro.get(h, (None, False))[0])
+        for h in candidatas
+        if not registro.get(h, (None, False))[1]
+    ]
+
+
+def archivos_en_bucket(fecha, hora):
+    """Cuenta los archivos NetCDF publicados para una hora, sin descargarlos."""
+
+    fs = s3fs.S3FileSystem(anon=True)
+    prefijo = f"{BUCKET}/{fecha.year}/{fecha.timetuple().tm_yday:03d}/{hora:02d}"
+
+    try:
+        return sum(1 for r in fs.ls(prefijo) if r.endswith(".nc"))
+    except FileNotFoundError:
+        return 0
+
+
+def procesar_hora(con, fecha, hora, a):
+    """Extrae, transforma y carga una hora, y la registra en glm_horas."""
 
     log.info(
         "Inicio del procesamiento | Fecha: %s | Hora: %02d UTC | Área: %s",
-        a.fecha,
-        a.hora,
+        fecha,
+        hora,
         a.bbox
     )
 
     # Descarga los archivos correspondientes al periodo seleccionado.
-    archivos = extraer(a.fecha, a.hora, a.carpeta)
+    archivos = extraer(fecha, hora, a.carpeta)
 
     # Lleva el registro de las descargas leídas, seleccionadas e insertadas.
     leidos = filtrados = insertados = 0
 
-    # Agrupa las operaciones de la base de datos en una sola transacción.
-    # Si ocurre un error durante la carga, se revierten los cambios.
-    with psycopg2.connect() as con:
+    # Procesa los archivos uno por uno para limitar el uso de memoria.
+    for ruta in archivos:
 
-        # Ejecuta el script SQL que prepara la tabla de destino.
-        with con.cursor() as cur:
-            cur.execute(SQL_TABLA.read_text(encoding="utf-8"))
+        n, filas = transformar(ruta, a.bbox)
 
-        # Procesa los archivos uno por uno para limitar el uso de memoria.
-        for ruta in archivos:
+        leidos += n
+        filtrados += len(filas)
+        insertados += cargar(con, filas)
 
-            n, filas = transformar(ruta, a.bbox)
-
-            leidos += n
-            filtrados += len(filas)
-            insertados += cargar(con, filas)
-
-    con.close()
+    # Las descargas y el registro de la hora se confirman en una sola
+    # transacción. Si ocurre un error antes, no queda nada de esta hora.
+    inicio = datetime(fecha.year, fecha.month, fecha.day, hora, tzinfo=timezone.utc)
+    registrar_hora(con, inicio, len(archivos), leidos, filtrados, insertados)
+    con.commit()
 
     # Muestra un resumen de los resultados del proceso.
     log.info(
@@ -378,6 +453,64 @@ def main():
             ruta.unlink(missing_ok=True)
 
         log.info("Archivos NetCDF procesados eliminados.")
+
+
+def main():
+    """Ejecuta la extracción, transformación y carga de las descargas eléctricas."""
+
+    # Registra la fecha, la hora y el estado de cada etapa del proceso.
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s"
+    )
+
+    a = argumentos()
+
+    con = psycopg2.connect()
+
+    try:
+        # Ejecuta el script SQL que prepara las tablas de destino.
+        with con.cursor() as cur:
+            cur.execute(SQL_TABLA.read_text(encoding="utf-8"))
+        con.commit()
+
+        if a.pendientes is None:
+            procesar_hora(con, a.fecha, a.hora, a)
+            return
+
+        horas = horas_pendientes(con, a.pendientes)
+        log.info(
+            "Horas pendientes entre las %d anteriores: %d",
+            a.pendientes,
+            len(horas)
+        )
+
+        # Cada hora se confirma por separado: si una falla,
+        # las anteriores quedan guardadas y registradas.
+        for h, procesados in horas:
+
+            # Una hora incompleta solo se procesa de nuevo si la NOAA publicó
+            # archivos nuevos. Si no, se evita descargar otra vez la misma hora.
+            if procesados is not None:
+                publicados = archivos_en_bucket(h.date(), h.hour)
+                if publicados <= procesados:
+                    log.info(
+                        "Hora %s incompleta (%d archivos) y sin archivos nuevos "
+                        "en el bucket. Se omite.",
+                        f"{h:%Y-%m-%d %H} UTC",
+                        procesados
+                    )
+                    continue
+
+            try:
+                procesar_hora(con, h.date(), h.hour, a)
+
+            except FileNotFoundError as e:
+                log.warning("%s. La hora queda pendiente.", e)
+
+    finally:
+        # Cerrar sin confirmar revierte la hora que estaba en proceso.
+        con.close()
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Parte 4. Automatización del proceso ETL de descargas eléctricas.
 #
-# Este script procesa los datos correspondientes a la hora anterior en UTC.
+# Este script procesa las horas pendientes de las últimas 24 horas en UTC:
+# las que no están registradas en glm_horas y las que quedaron incompletas.
+# Así recupera las horas en que la máquina virtual estuvo apagada y las que
+# se procesaron antes de que la NOAA publicara todos sus archivos.
 # Se programa mediante cron para ejecutarse en el minuto 10 de cada hora,
 # dejando un margen de tiempo para la publicación de los archivos de la NOAA.
 #
@@ -21,12 +24,7 @@ set -euo pipefail
 # el archivo docker-compose.yml.
 cd "$(dirname "$0")/.."
 
-# Obtiene la fecha y la hora del periodo anterior en UTC.
-# El cálculo también contempla los cambios de día, mes y año.
-FECHA="$(date -u -d '1 hour ago' +%F)"
-HORA="$(date -u -d '1 hour ago' +%H)"
-
 # Ejecuta el ETL y elimina los archivos NetCDF una vez finalizada la carga.
 # Cada hora de observaciones ocupa aproximadamente 70 MB, por lo que
 # su eliminación reduce el consumo de almacenamiento en la máquina virtual.
-docker compose run --rm etl --fecha "$FECHA" --hora "$HORA" --borrar
+docker compose run --rm etl --pendientes 24 --borrar

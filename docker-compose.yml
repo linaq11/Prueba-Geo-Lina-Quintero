@@ -1,10 +1,12 @@
-# Stack de la Parte 2: PostGIS + pgAdmin.
-# Credenciales en .env (no versionado); plantilla en .env.example.
-# Los puertos solo escuchan en 127.0.0.1 de la VM: desde fuera se llega por túnel SSH.
+# Parte 2. Configuración de la base de datos espacial y su interfaz de administración.
+# Las credenciales se guardan en el archivo .env, excluido del repositorio.
+# El archivo .env.example sirve como plantilla de configuración.
+# El acceso remoto a ambos servicios se realiza mediante un túnel SSH.
 
 name: prueba-geo
 
 services:
+  # Base de datos PostgreSQL con PostGIS para almacenar y consultar datos espaciales.
   db:
     image: postgis/postgis:17-3.5
     restart: unless-stopped
@@ -13,11 +15,16 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
+      # Conserva los datos al recrear el contenedor.
       - pgdata:/var/lib/postgresql/data
-      # Solo corre la primera vez, cuando el volumen está vacío.
+
+      # Ejecuta los scripts SQL durante la primera inicialización de la base de datos.
       - ./sql:/docker-entrypoint-initdb.d:ro
     ports:
+      # Restringe el acceso al puerto 5432 a la propia máquina virtual.
       - "127.0.0.1:5432:5432"
+
+    # Comprueba periódicamente si la base de datos acepta conexiones.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -25,6 +32,7 @@ services:
       retries: 5
       start_period: 30s
 
+  # Interfaz web para administrar la base de datos.
   pgadmin:
     image: dpage/pgadmin4:9.19
     restart: unless-stopped
@@ -32,14 +40,21 @@ services:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
     volumes:
+      # Conserva la configuración de pgAdmin al recrear el contenedor.
       - pgadmin_data:/var/lib/pgadmin
+
+      # Carga la configuración de conexión al servidor de base de datos.
       - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
     ports:
+      # Restringe el acceso a la interfaz web a la propia máquina virtual.
       - "127.0.0.1:5050:80"
+
+    # Inicia pgAdmin cuando la base de datos esté lista para recibir conexiones.
     depends_on:
       db:
         condition: service_healthy
 
+# Almacenamiento persistente para la base de datos y pgAdmin.
 volumes:
   pgdata:
   pgadmin_data:

@@ -7,12 +7,13 @@
 -- Las coordenadas se transforman a EPSG:9377 para calcular las distancias
 -- en metros, siguiendo el mismo criterio utilizado en la Parte 3.
 --
--- Se incluyen todos los registros disponibles en la tabla glm_flashes.
--- Para consultar un periodo específico, se puede agregar un filtro
--- por fecha_hora en la condición del JOIN.
+-- La hora se recibe con la variable hora de psql, en UTC. Las descargas
+-- se seleccionan por los archivos de esa hora, el mismo criterio del ETL
+-- y de glm_horas. Por eso se incluyen las descargas de un archivo de la hora
+-- cuyo primer evento ocurrió segundos antes de su inicio.
 --
 -- Ejecución desde la carpeta principal del repositorio en la máquina virtual:
--- docker compose exec -T db psql -U geo -d geo < etl/flashes_10km.sql
+-- docker compose exec -T db psql -U geo -d geo -v hora='2026-10-05 20:00+00' < etl/flashes_10km.sql
 
 SELECT
     g.id,
@@ -23,8 +24,12 @@ FROM geometrias_referencia AS g
 
 -- LEFT JOIN conserva todas las geometrías de referencia, incluso aquellas
 -- que no tienen descargas eléctricas dentro de la distancia establecida.
+-- El nombre de cada archivo GLM incluye el año, el día del año y la hora
+-- de inicio en UTC, por ejemplo OR_GLM-L2-LCFA_G19_s2026278200000...
 LEFT JOIN glm_flashes AS f
-    ON ST_DWithin(
+    ON f.archivo LIKE 'OR_GLM-L2-LCFA_G19_s'
+        || to_char((:'hora')::timestamptz AT TIME ZONE 'UTC', 'YYYYDDDHH24') || '%'
+    AND ST_DWithin(
         ST_Transform(f.geom, 9377),
         ST_Transform(g.geom, 9377),
         10000

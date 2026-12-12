@@ -38,3 +38,19 @@ SELECT create_hypertable(
 -- Crea un índice espacial para agilizar las consultas por ubicación.
 CREATE INDEX IF NOT EXISTS glm_flashes_geom_idx
     ON glm_flashes USING gist (geom);
+
+-- Registro de las horas procesadas por el ETL, una fila por hora.
+-- Permite distinguir una hora sin descargas de una hora que no se procesó,
+-- y recuperar las horas pendientes con la opción --pendientes del ETL.
+-- Los conteos corresponden a la última ejecución de cada hora.
+CREATE TABLE IF NOT EXISTS glm_horas (
+    hora_utc          timestamptz PRIMARY KEY,
+    archivos          integer     NOT NULL,
+    descargas_leidas  integer     NOT NULL,
+    descargas_area    integer     NOT NULL,
+    registros_nuevos  integer     NOT NULL,
+
+    -- Una hora queda completa cuando se procesaron sus 180 archivos.
+    completa          boolean     NOT NULL,
+    procesada_en      timestamptz NOT NULL DEFAULT now()
+);

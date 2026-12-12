@@ -50,7 +50,7 @@ aws ec2 describe-instances --profile keraunos --region us-east-1 \
 | `sql/` | Scripts de inicialización de la base de datos y creación de las tablas. |
 | `pgadmin/servers.json` | Configuración de la conexión entre pgAdmin y PostGIS. |
 | `analisis/` | Parte 3: generación de datos, clasificación de la amenaza, resultados y mapa. |
-| `etl/` | Parte 4: ETL de descargas eléctricas GLM, imagen de Docker, consulta a 10 km y mapa para impresión de las descargas. |
+| `etl/` | Parte 4: ETL de descargas eléctricas GLM, imagen de Docker, consulta a 10 km y mapa de las descargas. |
 
 ## Instalación desde cero
 
@@ -129,13 +129,14 @@ La carpeta `sql/` se vincula al directorio `/docker-entrypoint-initdb.d` del con
 | --- | --- |
 | `01_extensiones_y_tablas.sql` | Habilita PostGIS y TimescaleDB y crea las tablas de la Parte 3. |
 | `02_srid_9377.sql` | Registra el sistema de referencia utilizado para calcular distancias en metros. |
-| `03_glm.sql` | Crea la tabla de descargas eléctricas, la convierte en hipertabla de TimescaleDB y crea su índice espacial. |
+| `03_glm.sql` | Crea la tabla de descargas eléctricas, la convierte en hipertabla de TimescaleDB y crea su índice espacial. También crea la tabla `glm_horas`, que registra las horas procesadas. |
 
 | Tabla | Contenido | Parte |
 | --- | --- | --- |
 | `geometrias_referencia` | Líneas, multilíneas y polígonos utilizados para calcular distancias. | 3 |
 | `focos_calor` | Ubicación de los focos de calor, distancia a la geometría más cercana y nivel de amenaza. | 3 |
 | `glm_flashes` | Ubicación, fecha y hora, energía, área, indicador de calidad y archivo de origen de las descargas eléctricas. | 4 |
+| `glm_horas` | Horas procesadas por el ETL: archivos, conteos y si la hora quedó completa. | 4 |
 
 En `glm_flashes`, la restricción `UNIQUE (archivo, flash_id, fecha_hora)` impide registrar dos veces la misma descarga. Esto permite volver a procesar un archivo sin duplicar sus registros cuando se utiliza `ON CONFLICT DO NOTHING`. La restricción incluye `fecha_hora` porque TimescaleDB exige que toda restricción de unicidad contenga la columna de partición temporal.
 
@@ -264,7 +265,7 @@ Los mapas llevan además tres capas de contexto que no intervienen en el cálcul
 | `analisis/dem.tif` | 90 m | EPSG:9377 |
 | `analisis/relieve.png` (mapa interactivo) | unos 180 m | WGS 84 |
 
-El relieve sombreado se calcula con luz desde el noroeste a 45° y con exageración vertical, porque la llanura casi no tiene pendiente: 8 en el mapa interactivo y 10 en el mapa para impresión, donde el sombreado va más tenue. Las teselas de Copernicus no traen valor de «sin dato», así que las celdas que ninguna cubre se marcan como tales al unirlas, para que no entren como cota 0. En el área, el DEM va de 122 a 988 m.
+El relieve sombreado se calcula con luz desde el noroeste a 45° y con exageración vertical, porque la llanura casi no tiene pendiente: 8 en el mapa interactivo y 10 en el mapa con relieve, donde el sombreado va más tenue. Las teselas de Copernicus no traen valor de «sin dato», así que las celdas que ninguna cubre se marcan como tales al unirlas, para que no entren como cota 0. En el área, el DEM va de 122 a 988 m.
 
 ### Clasificación de la amenaza
 
@@ -371,10 +372,10 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
    python analisis/resultados.py
    ```
 
-6. **Generar el mapa para impresión** (equipo local; no necesita el túnel, lee los GeoPackage):
+6. **Generar los mapas** (equipo local; no necesita el túnel, lee los GeoPackage):
 
    ```bash
-   python analisis/mapa_impresion_amenaza.py
+   python analisis/mapa_amenaza.py
    ```
 
 ### Productos
@@ -388,9 +389,9 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 | `analisis/resumen_amenaza.csv` | Focos por nivel de amenaza y por geometría más cercana. |
 | `analisis/mapa_amenaza.png` | Mapa estático de los focos coloreados por nivel de amenaza. |
 | `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
-| `analisis/mapa_amenaza_impresion.png` | Mapa para impresión en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
+| `analisis/mapa_amenaza_relieve.png` | Mapa en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
 | `analisis/contexto.gpkg`, `analisis/dem.tif`, `analisis/relieve.png` | Capas de contexto de los mapas: límites del IGAC, DEM Copernicus en EPSG:9377 y relieve sombreado para el mapa interactivo. |
-| `analisis/mapa_amenaza_impresion_satelital.png` | El mismo mapa sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
+| `analisis/mapa_amenaza_satelital.png` | El mismo mapa sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
 
 ### Resultados
 
@@ -434,10 +435,10 @@ El proceso ETL (extracción, transformación y carga) descarga, prepara y almace
 | `etl/requirements.txt` | Dependencias de Python con versiones fijas. |
 | `etl/Dockerfile` | Imagen del ETL, basada en `python:3.12-slim`, que corre con un usuario sin privilegios. |
 | `.dockerignore` | Excluye de la construcción de la imagen las credenciales, las llaves y los archivos NetCDF. |
-| `sql/03_glm.sql` | Tabla `glm_flashes`. El ETL lo ejecuta al comenzar cada corrida. |
+| `sql/03_glm.sql` | Tablas `glm_flashes` y `glm_horas`. El ETL lo ejecuta al comenzar cada corrida. |
 | `infra/cron_glm.sh` | Ejecución automática cada hora mediante `cron`. |
 | `etl/flashes_10km.sql` | Consulta opcional de descargas a 10 km de las geometrías de la Parte 3. |
-| `etl/mapa_rayos.py` | Mapa para impresión de las descargas: densidad, acercamiento a Bogotá y conteo por minuto. |
+| `etl/mapa_rayos.py` | Mapa de las descargas: densidad, acercamiento a Bogotá y conteo por minuto. |
 | `etl/limites.gpkg` | Límites de países, departamentos y Bogotá D. C. usados en el mapa de las descargas. |
 
 ### Etapas
@@ -446,7 +447,8 @@ El proceso ETL (extracción, transformación y carga) descarga, prepara y almace
 | --- | --- |
 | Extracción | Lista los archivos de la hora en el bucket, organizado por año, día del año y hora UTC, y los descarga. Una hora completa tiene 180 archivos de 20 segundos; si hay menos, el ETL lo advierte y procesa los disponibles. Un archivo ya descargado se reutiliza solo si su tamaño coincide con el del bucket, de modo que una descarga interrumpida se repite. |
 | Transformación | Lee cada archivo con `xarray`, que aplica los factores de escala y los valores de relleno, y conserva las descargas dentro del área de consulta. De cada una toma la latitud, la longitud, la energía, el área, el indicador de calidad y la fecha y hora del primer evento en UTC. |
-| Carga | Inserta los registros con `ON CONFLICT DO NOTHING` en una sola transacción. Si la carga falla, no queda ningún registro de esa corrida. |
+| Carga | Inserta los registros con `ON CONFLICT DO NOTHING` en una transacción por hora. Si la carga de una hora falla, no queda ningún registro de esa hora. |
+| Registro | Guarda la hora en `glm_horas` con los archivos procesados y los conteos, en la misma transacción que sus descargas. |
 
 Cada ejecución informa los archivos procesados, las descargas leídas, las que quedaron dentro del área de consulta y los registros nuevos.
 
@@ -461,6 +463,7 @@ La fecha, la hora y el área de consulta se indican por argumento o por variable
 | `--bbox` | `GLM_BBOX` | Límites del área en grados: oeste,sur,este,norte. | `-82,-4.3,-66.8,13.5` |
 | `--carpeta` | `GLM_DIR` | Carpeta de descarga. En el contenedor es `/datos`. | `datos_glm` |
 | `--borrar` | | Elimina los archivos NetCDF de la hora al terminar la carga. | |
+| `--pendientes` | | Procesa las horas no registradas o incompletas entre las N horas anteriores a la actual, de 1 a 168. Reemplaza a `--fecha` y `--hora`. | `24` |
 
 El área de `.env.example` comprende Colombia continental, San Andrés y Providencia. Al ser un rectángulo, también incluye sectores de países vecinos y zonas marítimas.
 
@@ -477,6 +480,41 @@ El área de `.env.example` comprende Colombia continental, San Andrés y Provide
 | `geom` | Centroide de la descarga, en WGS 84 (EPSG:4326). |
 
 La tabla es una hipertabla de TimescaleDB con particiones de un día y tiene un índice espacial GiST.
+
+### Tabla `glm_horas` y recuperación de horas pendientes
+
+Cada hora procesada queda registrada en `glm_horas`, en la misma transacción que sus descargas. Así se distingue una hora sin descargas de una hora que no se procesó.
+
+| Campo | Descripción |
+| --- | --- |
+| `hora_utc` | Inicio de la hora, en UTC. Es la clave primaria. |
+| `archivos` | Archivos procesados en la última ejecución de la hora. |
+| `descargas_leidas` | Descargas leídas en todos los archivos. |
+| `descargas_area` | Descargas dentro del área de consulta. |
+| `registros_nuevos` | Registros insertados en la última ejecución. |
+| `completa` | Verdadero cuando se procesaron los 180 archivos de la hora. |
+| `procesada_en` | Fecha y hora de la última ejecución. |
+
+Con `--pendientes N`, el ETL revisa las N horas anteriores a la hora en curso y procesa:
+
+- las que no están en `glm_horas`, por ejemplo porque la máquina virtual estuvo apagada;
+- las incompletas, solo si la NOAA publicó más archivos de los que se procesaron. El ETL cuenta los archivos del bucket sin descargarlos; si no hay nuevos, omite la hora para no descargarla otra vez en cada ejecución.
+
+Cada hora se confirma por separado: si una falla, las anteriores quedan guardadas. Una hora que todavía no tiene archivos en el bucket queda pendiente para la siguiente ejecución.
+
+La recuperación se probó el 12 de diciembre de 2026 en la máquina virtual, con las horas de 19:00 a 22:00 UTC de ese día:
+
+| Paso | Procedimiento | Resultado |
+| --- | --- | --- |
+| 1 | Repetir la hora del 5 de octubre con el ETL nuevo. | 0 archivos descargados y 0 registros nuevos. `glm_horas` registra 180 archivos y la hora completa. |
+| 2 | Ejecutar `--pendientes 3`. | Procesó las 3 horas: 180, 180 y 178 archivos, con 4.517, 4.841 y 5.834 registros. La hora de las 21:00 quedó incompleta porque la NOAA tenía 178 archivos. |
+| 3 | Borrar de las dos tablas las horas de las 19:00 y las 20:00, como si la máquina hubiera estado apagada, y repetir `--pendientes 3`. | Procesó esas dos horas sin volver a descargar y reinsertó los mismos 4.517 y 4.841 registros. |
+| 4 | Repetir con `--pendientes 2`: la hora de las 21:00 tiene 178 archivos registrados y 178 en el bucket. | La omitió sin descargar. |
+| 5 | Registrar a mano esa hora con 177 archivos y repetir. | La procesó de nuevo: 178 archivos y 0 registros nuevos. |
+
+Los pasos 2 y 3 se ejecutaron antes de agregar la omisión de horas sin archivos nuevos, y en el paso 3 la hora de las 21:00 también se procesó de nuevo, con 0 registros nuevos. Esa repetición motivó la corrección que prueban los pasos 4 y 5: sin ella, con `--borrar`, la tarea programada habría descargado otra vez los 178 archivos de esa hora en cada ejecución durante 24 horas.
+
+Al final no hubo registros repetidos y, en cada hora, el número de registros de `glm_flashes` coincidió con `descargas_area` de `glm_horas`. La prueba se hizo con el script nuevo montado sobre la imagen anterior del ETL. Al terminar se eliminaron los registros de la prueba, 15.192 de `glm_flashes` y 3 filas de `glm_horas`, de modo que la base conserva solo la hora del 5 de octubre.
 
 ### Ejecución
 
@@ -521,7 +559,7 @@ Otros datos de la tabla después de las dos corridas:
 
 ### Automatización con cron
 
-El script `infra/cron_glm.sh` procesa la hora UTC anterior y elimina los NetCDF al terminar, porque cada hora ocupa unos 70 MB. Se programa en el minuto 10 de cada hora para dejar un margen a la publicación de los archivos. Por ejemplo, la ejecución de las 22:10 UTC procesa las descargas de 21:00 a 22:00 UTC.
+El script `infra/cron_glm.sh` ejecuta el ETL con `--pendientes 24 --borrar`: procesa las horas de las últimas 24 que no están registradas o que quedaron incompletas y tienen archivos nuevos en el bucket, y elimina los NetCDF al terminar, porque cada hora ocupa unos 70 MB. Se programa en el minuto 10 de cada hora para dejar un margen a la publicación de los archivos. Por ejemplo, la ejecución de las 22:10 UTC procesa la hora de 21:00 a 22:00 UTC y cualquier hora pendiente desde las 22:00 UTC del día anterior.
 
 En la **VM**, se abre el editor de tareas programadas:
 
@@ -542,7 +580,7 @@ crontab -l
 tail -n 20 ~/glm_cron.log
 ```
 
-La tarea solo corre mientras la máquina virtual está encendida, y procesa únicamente la hora anterior: no recupera las horas en que la máquina estuvo apagada.
+La tarea solo corre mientras la máquina virtual está encendida. Al encenderla, la primera ejecución recupera las horas faltantes de las últimas 24. Las anteriores no se recuperan solas, pero se pueden procesar con `--fecha` y `--hora`, o con `--pendientes` hasta 168 horas.
 
 ### Consulta de descargas a 10 km de las geometrías de la Parte 3
 
@@ -567,9 +605,9 @@ Con la hora procesada, las 10 geometrías tienen cero descargas a 10 km. Para co
 | 9 | Reserva Natural de la Sociedad Civil El Tigrillo | 23,5 | 220 |
 | 10 | Reserva Natural de la Sociedad Civil Palmarito Casanare | 54,5 | 0 |
 
-### Mapa para impresión de las descargas
+### Mapa de las descargas
 
-El script `etl/mapa_rayos.py` genera `etl/mapa_rayos.png`, un mapa para impresión con tres paneles:
+El script `etl/mapa_rayos.py` genera `etl/mapa_rayos.png`, un mapa con tres paneles:
 
 | Panel | Contenido |
 | --- | --- |
@@ -614,5 +652,5 @@ El límite de Bogotá viene del IGAC porque el de Natural Earth está generaliza
 | SSH se queda esperando hasta agotar el tiempo | Cambió la IP del equipo local, o la VM se reinició con otra IP pública | Ejecutar de nuevo `infra/crear_vm.sh`, que autoriza la IP actual y muestra la IP de la VM. |
 | `permission denied` al usar `docker` sin `sudo` | La sesión SSH se abrió antes de agregar el usuario al grupo `docker` | Cerrar la sesión SSH y volver a conectarse. |
 | `bind: Address already in use` al abrir un túnel | El puerto local ya está ocupado, por otro túnel o por un PostgreSQL local | Cerrar el otro túnel, o usar otro puerto local (por ejemplo `-L 15432:127.0.0.1:5432`) y definir `export PGPORT=15432`. |
-| `mapa_impresion_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` en la terminal con la carpeta `proj_data` del paquete `rasterio` instalado. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
+| `mapa_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` en la terminal con la carpeta `proj_data` del paquete `rasterio` instalado. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
 | Un cambio en `sql/` no se refleja en la base de datos | Los scripts de `sql/` solo se ejecutan cuando el volumen está vacío | Ejecutar el script a mano con `docker compose exec -T db psql -U geo -d geo < sql/<archivo>.sql`. |

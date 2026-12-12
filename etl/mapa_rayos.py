@@ -1,5 +1,5 @@
 """
-Mapa para impresión de las descargas eléctricas GLM cargadas por el ETL.
+Mapa de las descargas eléctricas GLM cargadas por el ETL.
 
 Muestra la densidad de flashes dentro del área de consulta, un acercamiento
 a Bogotá con anillos de 5 y 10 km alrededor de la Plaza de Bolívar y la

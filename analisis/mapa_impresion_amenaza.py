@@ -17,11 +17,11 @@ descargar los mapas base de Esri.
 
 Se generan dos versiones:
 
-- mapa_amenaza_lamina.png: mapa base gris claro con relieve sombreado.
-- mapa_amenaza_lamina_satelital.png: imagen satelital con una capa blanca
+- mapa_amenaza_impresion.png: mapa base gris claro con relieve sombreado.
+- mapa_amenaza_impresion_satelital.png: imagen satelital con una capa blanca
   semitransparente para facilitar la lectura de los elementos del mapa.
 
-Uso: python analisis/lamina_amenaza.py
+Uso: python analisis/mapa_impresion_amenaza.py
 """
 
 from datetime import date
@@ -76,7 +76,7 @@ VARIANTES = {
         velo_dentro=0.0,
         velo_fuera=0.0,
         relieve=True,
-        salida="mapa_amenaza_lamina.png"
+        salida="mapa_amenaza_impresion.png"
     ),
     "satelital": dict(
         fuente=cx.providers.Esri.WorldImagery,
@@ -85,7 +85,7 @@ VARIANTES = {
         velo_dentro=0.45,
         velo_fuera=0.75,
         relieve=False,
-        salida="mapa_amenaza_lamina_satelital.png"
+        salida="mapa_amenaza_impresion_satelital.png"
     ),
 }
 

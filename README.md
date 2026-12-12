@@ -374,7 +374,7 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 6. **Generar el mapa para impresión** (equipo local; no necesita el túnel, lee los GeoPackage):
 
    ```bash
-   python analisis/lamina_amenaza.py
+   python analisis/mapa_impresion_amenaza.py
    ```
 
 ### Productos
@@ -388,9 +388,9 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 | `analisis/resumen_amenaza.csv` | Focos por nivel de amenaza y por geometría más cercana. |
 | `analisis/mapa_amenaza.png` | Mapa estático de los focos coloreados por nivel de amenaza. |
 | `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
-| `analisis/mapa_amenaza_lamina.png` | Mapa para impresión en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
+| `analisis/mapa_amenaza_impresion.png` | Mapa para impresión en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
 | `analisis/contexto.gpkg`, `analisis/dem.tif`, `analisis/relieve.png` | Capas de contexto de los mapas: límites del IGAC, DEM Copernicus en EPSG:9377 y relieve sombreado para el mapa interactivo. |
-| `analisis/mapa_amenaza_lamina_satelital.png` | El mismo mapa sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
+| `analisis/mapa_amenaza_impresion_satelital.png` | El mismo mapa sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
 
 ### Resultados
 
@@ -614,5 +614,5 @@ El límite de Bogotá viene del IGAC porque el de Natural Earth está generaliza
 | SSH se queda esperando hasta agotar el tiempo | Cambió la IP del equipo local, o la VM se reinició con otra IP pública | Ejecutar de nuevo `infra/crear_vm.sh`, que autoriza la IP actual y muestra la IP de la VM. |
 | `permission denied` al usar `docker` sin `sudo` | La sesión SSH se abrió antes de agregar el usuario al grupo `docker` | Cerrar la sesión SSH y volver a conectarse. |
 | `bind: Address already in use` al abrir un túnel | El puerto local ya está ocupado, por otro túnel o por un PostgreSQL local | Cerrar el otro túnel, o usar otro puerto local (por ejemplo `-L 15432:127.0.0.1:5432`) y definir `export PGPORT=15432`. |
-| `lamina_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` en la terminal con la carpeta `proj_data` del paquete `rasterio` instalado. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
+| `mapa_impresion_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` en la terminal con la carpeta `proj_data` del paquete `rasterio` instalado. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
 | Un cambio en `sql/` no se refleja en la base de datos | Los scripts de `sql/` solo se ejecutan cuando el volumen está vacío | Ejecutar el script a mano con `docker compose exec -T db psql -U geo -d geo < sql/<archivo>.sql`. |

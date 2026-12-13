@@ -1,6 +1,6 @@
-"""Genera dos mapas con los resultados del análisis de amenaza.
+"""Genera el mapa con los resultados del análisis de amenaza.
 
-Los mapas se elaboran en tamaño carta y orientación vertical. Cada uno incluye
+El mapa se elabora en tamaño carta y orientación vertical. Incluye
 el título, la escala, las fuentes de información, las convenciones, el número
 de focos por nivel de amenaza y el sistema de referencia cartográfico.
 
@@ -15,11 +15,8 @@ Los datos se leen directamente de los archivos locales, por lo que no es
 necesario conectarse a PostGIS. Se requiere conexión a internet para
 descargar los mapas base de Esri.
 
-Se generan dos versiones:
-
-- mapa_amenaza_relieve.png: mapa base gris claro con relieve sombreado.
-- mapa_amenaza_satelital.png: imagen satelital con una capa blanca
-  semitransparente para facilitar la lectura de los elementos del mapa.
+Se genera mapa_amenaza_relieve.png, sobre el mapa base gris claro de Esri
+con relieve sombreado.
 
 Uso: python analisis/mapa_amenaza.py
 """
@@ -56,36 +53,30 @@ RANGOS = [
     "más de 5.000 m"
 ]
 
+# Misma paleta que el mapa interactivo (plantilla_mapa.html).
 COLOR_NIVEL = {
-    "Muy alta": "#e11d48",
-    "Alta": "#f97316",
-    "Media": "#facc15",
+    "Muy alta": "#f26d85",
+    "Alta": "#fb9a5b",
+    "Media": "#f5d06a",
     "Baja": "#94a3b8"
 }
 
-# Configuración de las dos versiones del mapa.
-# El mapa gris conserva su fondo original. En la versión satelital se aclara
-# la imagen para destacar los focos de calor y las geometrías de referencia.
-# Las variables velo_dentro y velo_fuera controlan la opacidad de la capa
-# blanca dentro y fuera del área de estudio.
+# Jerarquía de los focos: la amenaza baja queda pequeña y translúcida, y la
+# muy alta, más grande. tamaño es el área del símbolo en puntos al cuadrado.
+FOCO = {
+    "Muy alta": dict(tamaño=22, alpha=1.0, borde="#3f3f46", grosor=0.3),
+    "Alta": dict(tamaño=10, alpha=0.95, borde="#3f3f46", grosor=0.3),
+    "Media": dict(tamaño=7, alpha=0.85, borde="#3f3f46", grosor=0.25),
+    "Baja": dict(tamaño=3.5, alpha=0.45, borde="none", grosor=0),
+}
+
+# Configuración del mapa.
 VARIANTES = {
     "gris": dict(
         fuente=cx.providers.Esri.WorldGrayCanvas,
         nombre="Esri World Light Gray Canvas",
-        color_velo="white",
-        velo_dentro=0.0,
-        velo_fuera=0.0,
         relieve=True,
         salida="mapa_amenaza_relieve.png"
-    ),
-    "satelital": dict(
-        fuente=cx.providers.Esri.WorldImagery,
-        nombre="Esri World Imagery",
-        color_velo="white",
-        velo_dentro=0.45,
-        velo_fuera=0.75,
-        relieve=False,
-        salida="mapa_amenaza_satelital.png"
     ),
 }
 
@@ -125,11 +116,11 @@ ESTILO = {
         edgecolor=VERDE_BORDE,
         linewidth=1.0
     ),
-    "río": dict(color="#1f78b4", linewidth=0.8),
-    "vía": dict(color="#8c4a2f", linewidth=1.0),
+    "río": dict(color="#0284c7", linewidth=0.9),
+    "vía": dict(color="#57534e", linewidth=1.0),
     "red eléctrica": dict(
-        color="#222222",
-        linewidth=0.8,
+        color="#7e22ce",
+        linewidth=0.9,
         linestyle=(0, (5, 2))
     ),
 }
@@ -137,15 +128,16 @@ ESTILO = {
 LIMITE_AREA = dict(color="#111111", linewidth=0.8)
 
 # Los límites departamentales y municipales se diferencian mediante
-# el grosor de las líneas y el patrón de trazos.
+# el grosor de las líneas y el patrón de trazos. Van en gris claro porque
+# son contexto y no datos del análisis.
 LIMITE_DEPTO = dict(
-    color="#4a4a4a",
-    linewidth=1.2,
+    color="#8a8a8a",
+    linewidth=1.0,
     linestyle=(0, (7, 2, 1.2, 2, 1.2, 2))
 )
 
 LIMITE_MPIO = dict(
-    color="#7a7a7a",
+    color="#a8a8a8",
     linewidth=0.5,
     linestyle=(0, (5, 2, 1, 2))
 )
@@ -534,40 +526,6 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
         attribution=False
     )
 
-    # En la versión satelital se aclara la imagen mediante una capa
-    # blanca semitransparente. La mayor opacidad fuera del área de
-    # estudio permite distinguir sus límites.
-    vista = box(
-        ax.get_xlim()[0],
-        ax.get_ylim()[0],
-        ax.get_xlim()[1],
-        ax.get_ylim()[1]
-    )
-
-    poligono = area.geometry.iloc[0]
-
-    if var["velo_fuera"]:
-        gpd.GeoSeries(
-            [vista.difference(poligono)],
-            crs=CRS
-        ).plot(
-            ax=ax,
-            facecolor=var["color_velo"],
-            alpha=var["velo_fuera"],
-            edgecolor="none",
-            zorder=2
-        )
-
-    if var["velo_dentro"]:
-        gpd.GeoSeries([poligono], crs=CRS).plot(
-            ax=ax,
-            facecolor=var["color_velo"],
-            alpha=var["velo_dentro"],
-            edgecolor="none",
-            zorder=2
-        )
-
-    # El relieve sombreado se incorpora únicamente en la versión gris.
     if var["relieve"]:
         relieve(ax)
 
@@ -584,18 +542,20 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
             **ESTILO[tipo]
         )
 
-    # Dibuja los focos de menor a mayor nivel de amenaza para que
-    # los de mayor categoría queden en primer plano.
-    for nivel in reversed(NIVELES):
+    # Orden de dibujo: la amenaza muy alta, por ser la más grande, va
+    # debajo de la alta y la media para no taparlas. La baja va al fondo.
+    for i, nivel in enumerate(["Baja", "Muy alta", "Alta", "Media"]):
+
+        estilo = FOCO[nivel]
 
         focos[focos["nivel_amenaza"] == nivel].plot(
             ax=ax,
             color=COLOR_NIVEL[nivel],
-            markersize=8,
-            alpha=0.9,
-            edgecolor="#1f1f1f",
-            linewidth=0.3,
-            zorder=5
+            markersize=estilo["tamaño"],
+            alpha=estilo["alpha"],
+            edgecolor=estilo["borde"],
+            linewidth=estilo["grosor"],
+            zorder=5 + i * 0.1
         )
 
     # Agrega los nombres de los ríos, las áreas protegidas
@@ -781,10 +741,11 @@ def dibujar_recuadro_informacion(fig, focos, escala, var):
                 [], [],
                 marker="o",
                 linestyle="",
-                markersize=5,
+                markersize=FOCO[n]["tamaño"] ** 0.5,
                 markerfacecolor=COLOR_NIVEL[n],
-                markeredgecolor="#1f1f1f",
-                markeredgewidth=0.4
+                markeredgecolor=FOCO[n]["borde"],
+                markeredgewidth=0.4,
+                alpha=FOCO[n]["alpha"]
             ),
             f"Amenaza {n.lower()}: {r}"
         )
@@ -910,7 +871,7 @@ def dibujar_recuadro_informacion(fig, focos, escala, var):
 
 
 def main():
-    """Lee las capas de entrada y genera las dos versiones del mapa."""
+    """Lee las capas de entrada y genera el mapa."""
 
     plt.rcParams["font.family"] = "Arial"
 

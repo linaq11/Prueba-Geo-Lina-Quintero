@@ -3,32 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amenaza de focos de calor, Orinoquía</title>
+<title>Amenaza por proximidad a focos de calor, Orinoquía</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>
   :root {
-    --bg: #09090b; --panel: rgba(255,255,255,.04); --panel2: rgba(255,255,255,.065); --line: rgba(255,255,255,.09);
+    --bg: #0e0e10; --panel: rgba(255,255,255,.04); --panel2: rgba(255,255,255,.065); --line: rgba(255,255,255,.09);
     --fg: #f4f4f5; --muted: #a1a1aa; --hi: rgba(255,255,255,.07);
     --accent: #38bdf8; --accent-soft: rgba(56,189,248,.14);
-    --muy-alta: #f43f5e; --alta: #fb923c; --media: #facc15; --baja: #94a3b8;
+    --muy-alta: #f26d85; --alta: #fb9a5b; --media: #f5d06a; --baja: #94a3b8;
     --f: "Geist", system-ui, sans-serif; --m: "Geist Mono", ui-monospace, Consolas, monospace;
-    --vidrio: rgba(17,17,20,.78); --vidrio2: rgba(17,17,20,.82); --tip: rgba(24,24,27,.95); --attr: rgba(9,9,11,.6);
+    --vidrio: rgba(22,22,25,.82); --vidrio2: rgba(22,22,25,.86); --tip: rgba(28,28,32,.95); --attr: rgba(14,14,16,.6);
     --sombra: 0 1px 1px rgba(0,0,0,.3), 0 18px 40px -20px rgba(0,0,0,.75); --velo: rgba(244,63,94,.16);
-    --borde-pt: #09090b; --via: #e4e4e7; --rio: #38bdf8; --red: #c084fc; --prot: #4ade80; --limite: #a1a1aa;
+    --borde-pt: #0e0e10; --via: #e4e4e7; --rio: #2f80b8; --red: #c084fc; --prot: #4ade80; --limite: #a1a1aa;
+    --franja: #ef5b76; --brillo: rgba(239, 91, 118, .85);
     color-scheme: dark;
   }
-  :root[data-tema="claro"] {
-    --bg: #f4f4f5; --panel2: rgba(0,0,0,.04); --line: rgba(0,0,0,.1);
-    --fg: #18181b; --muted: #52525b; --hi: rgba(255,255,255,.7);
-    --accent: #0284c7;
-    --vidrio: rgba(255,255,255,.8); --vidrio2: rgba(255,255,255,.86); --tip: rgba(255,255,255,.97); --attr: rgba(255,255,255,.7);
-    --sombra: 0 1px 1px rgba(0,0,0,.06), 0 18px 40px -22px rgba(0,0,0,.3); --velo: rgba(244,63,94,.08);
-    --borde-pt: #3f3f46; --via: #57534e; --rio: #0284c7; --red: #7e22ce; --prot: #16a34a; --limite: #52525b;
-    color-scheme: light;
+  /* Variante en tonos morados: cambian los colores de los niveles, las franjas y el fondo. */
+  :root[data-tema="morado"] {
+    --muy-alta: #ffc2ee; --alta: #e040c8; --media: #9d4edd; --baja: #6b5b9a;
+    --franja: #d633b5; --brillo: rgba(224, 64, 200, .95); --velo: rgba(214, 51, 181, .16);
+    --bg: #0c0812; --vidrio: rgba(20,13,28,.8); --vidrio2: rgba(20,13,28,.84); --tip: rgba(26,17,36,.95);
+    --attr: rgba(12,8,18,.6); --borde-pt: #0c0812;
   }
-  .leaflet-relieve-pane { mix-blend-mode: overlay; opacity: .55; }
-  :root[data-tema="claro"] .leaflet-relieve-pane { mix-blend-mode: multiply; opacity: .5; }
+  /* Se baja el contraste del mapa base de Esri: el agua, que dibuja casi negra, se acerca al tono
+     del terreno y los ríos dejan de verse como franjas gruesas. Los rótulos van en otra capa. */
+  :root[data-tema="oscuro"] .leaflet-tile-pane { filter: contrast(.6) brightness(.45); }
+  :root[data-tema="morado"] .leaflet-tile-pane { filter: contrast(.6) brightness(.38) sepia(1) hue-rotate(225deg) saturate(2.2); }
+  /* hard-light deja neutro el gris medio: las laderas iluminadas aclaran y las sombreadas oscurecen,
+     también sobre un fondo casi negro, donde overlay no se ve. El sombreado tiene mediana 204/255,
+     así que el filtro la lleva a gris medio (204 x 0,63 = 128) y estira el contraste. */
+  .leaflet-relieve-pane { mix-blend-mode: hard-light; opacity: .4; }
+  .leaflet-relieve-pane img { filter: brightness(.63) contrast(1.6); }
+  /* La imagen de relieve cubre un rectángulo mayor que el área de estudio; sus bordes se desvanecen para que no se vea su contorno. */
+  .leaflet-relieve-pane img {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 15%, #000 85%, transparent), linear-gradient(to bottom, transparent, #000 15%, #000 85%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent, #000 15%, #000 85%, transparent), linear-gradient(to bottom, transparent, #000 15%, #000 85%, transparent);
+    mask-composite: intersect; }
+  .leaflet-anillos-pane { filter: drop-shadow(0 0 3px var(--brillo)); }
   /* Rótulos: el tamaño sigue al zoom (data-escala en #mapa) para no tapar los focos en la vista general. */
   .leaflet-tooltip.rotulo { background: none; border: 0; box-shadow: none; padding: 0; color: var(--fg);
     font: 500 10px/1.2 var(--f); text-shadow: 0 0 2px var(--bg), 0 0 2px var(--bg); white-space: nowrap; opacity: .9; }
@@ -64,6 +77,7 @@
   h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; margin: 0; text-wrap: balance;
     background: linear-gradient(180deg, var(--fg) 30%, var(--muted)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .sub { color: var(--muted); font-size: 13px; margin: 0; }
+  .nota { color: var(--muted); font-size: 11px; margin: 8px 0 0; opacity: .75; }
   .kpis { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
   .kpi { all: unset; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
     background: radial-gradient(120% 90% at 0% 0%, var(--k), transparent 60%), var(--vidrio2);
@@ -112,9 +126,10 @@
 <aside>
   <section class="panel">
     <div class="cab"><div class="lbl">Parte 3 · Orinoquía · Meta y Casanare</div>
-      <button type="button" class="tema" id="tema" aria-label="Cambiar entre modo claro y oscuro">Modo claro</button></div>
-    <h1>Amenaza de focos de calor por distancia</h1>
-    <p class="sub">Nivel de amenaza de 1.000 focos según la distancia a la más cercana de 10 geometrías de referencia, medida en metros en EPSG:9377.</p>
+      <button type="button" class="tema" id="tema" aria-label="Cambiar entre la paleta morada y la roja">Paleta</button></div>
+    <h1>Amenaza por proximidad a focos de calor</h1>
+    <p class="sub">Se clasificaron 1.000 focos de calor simulados según su distancia a la vía, río, red eléctrica o área protegida más cercana.</p>
+    <p class="nota">Distancias calculadas en metros (EPSG:9377).</p>
   </section>
   <div class="kpis" id="kpis"></div>
   <section class="panel">
@@ -126,13 +141,14 @@
 <section class="panel leyenda-mapa" aria-label="Leyenda">
   <div class="lbl">Nivel de amenaza</div>
   <div class="leyenda">
-    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#f43f5e" style="stroke:var(--borde-pt)"/></svg>Muy alta<small>menos de 500 m</small></span>
-    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#fb923c" style="stroke:var(--borde-pt)"/></svg>Alta<small>500 a menos de 2.000 m</small></span>
-    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#facc15" style="stroke:var(--borde-pt)"/></svg>Media<small>2.000 a 5.000 m</small></span>
-    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#94a3b8" style="stroke:var(--borde-pt)"/></svg>Baja<small>más de 5.000 m</small></span>
-  </div>  <div class="lbl">Geometrías de referencia</div>
+    <span><svg class="sim" viewBox="0 0 18 12"><rect width="18" height="12" rx="2" fill-opacity=".32" style="fill:var(--franja)"/><circle cx="9" cy="6" r="4.6" style="fill:var(--muy-alta);stroke:var(--borde-pt)" stroke-width=".6"/></svg>Muy alta<small>menos de 500 m</small></span>
+    <span><svg class="sim" viewBox="0 0 18 12"><rect width="18" height="12" rx="2" fill-opacity=".17" style="fill:var(--franja)"/><circle cx="9" cy="6" r="3.7" style="fill:var(--alta);stroke:var(--borde-pt)" stroke-width=".5"/></svg>Alta<small>500 a menos de 2.000 m</small></span>
+    <span><svg class="sim" viewBox="0 0 18 12"><rect width="18" height="12" rx="2" fill-opacity=".07" style="fill:var(--franja)"/><circle cx="9" cy="6" r="3.1" fill-opacity=".85" style="fill:var(--media);stroke:var(--borde-pt)" stroke-width=".3"/></svg>Media<small>2.000 a 5.000 m</small></span>
+    <span><svg class="sim" viewBox="0 0 18 12"><circle cx="9" cy="6" r="2.4" fill-opacity=".5" style="fill:var(--baja)"/></svg>Baja<small>más de 5.000 m</small></span>
+  </div>
+  <p class="pie">Las franjas marcan la distancia a la geometría de referencia más cercana: más intensas a menos de 500 m, más tenues hasta 5.000 m.</p>  <div class="lbl">Geometrías de referencia</div>
   <div class="leyenda">
-    <span><svg class="sim"><rect x="1" y="1" width="16" height="8" rx="2" fill-opacity=".25" style="fill:var(--prot);stroke:var(--prot)"/></svg>Área protegida</span>
+    <span><svg class="sim"><rect x="1" y="1" width="16" height="8" rx="2" fill-opacity=".45" style="fill:var(--prot);stroke:var(--prot)"/></svg>Área protegida</span>
     <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="2.2" style="stroke:var(--rio)"/></svg>Río</span>
     <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="2" style="stroke:var(--via)"/></svg>Vía</span>
     <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="2" stroke-dasharray="4 3" style="stroke:var(--red)"/></svg>Línea de transmisión eléctrica</span>
@@ -149,11 +165,29 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
 const DATOS = __DATOS__;
 const NIVELES = ["Muy alta", "Alta", "Media", "Baja"];
-const COLOR = { "Muy alta": "#f43f5e", "Alta": "#fb923c", "Media": "#facc15", "Baja": "#94a3b8" };
+// El color de cada nivel sale de una variable CSS, que cambia entre los tonos rojos y los morados.
+const VAR_NIVEL = { "Muy alta": "--muy-alta", "Alta": "--alta", "Media": "--media", "Baja": "--baja" };
+const COLOR = n => css(VAR_NIVEL[n]);
+// Jerarquía de los focos: tamaño relativo, opacidad y borde por nivel.
+// La amenaza baja queda pequeña y translúcida; la muy alta, más grande y con anillos alrededor.
+const FOCO = {
+  "Muy alta": { escala: 1.45, opacidad: 1, grosor: 0.6 },
+  // Leaflet redondea el radio a píxeles enteros: con el radio base de 2,6 px estas escalas dan
+  // 4 px (muy alta), 3 px (alta y media) y 2 px (baja) en la vista inicial.
+  "Alta": { escala: 1.2, opacidad: 0.95, grosor: 0.5 },
+  "Media": { escala: 1.05, opacidad: 0.85, grosor: 0.3 },
+  "Baja": { escala: 0.75, opacidad: 0.5, grosor: 0 },
+};
+// Las franjas van en un solo tono rojo que se desvanece con la distancia.
+const FRANJA = { "Muy alta": 0.32, "Alta": 0.17, "Media": 0.07 };
+// Orden de dibujo: la amenaza muy alta, por ser la más grande, va debajo de la alta y la media
+// para no taparlas. La baja va al fondo.
+const ORDEN = ["Baja", "Muy alta", "Alta", "Media"];
+DATOS.focos.features.sort((a, b) => ORDEN.indexOf(a.properties.nivel_amenaza) - ORDEN.indexOf(b.properties.nivel_amenaza));
 // Los colores de líneas y bordes salen de las variables CSS del tema activo.
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const ESTILO = {
-  "área protegida": () => ({ color: css("--prot"), weight: 1.2, fillColor: css("--prot"), fillOpacity: 0.18 }),
+  "área protegida": () => ({ color: css("--prot"), weight: 1.2, fillColor: css("--prot"), fillOpacity: 0.45 }),
   "río": () => ({ color: css("--rio"), weight: 2.4 }),
   "vía": () => ({ color: css("--via"), weight: 2, opacity: 0.85 }),
   "red eléctrica": () => ({ color: css("--red"), weight: 2, dashArray: "6 5" }),
@@ -162,19 +196,19 @@ const NOMBRE_TIPO = { "red eléctrica": "línea de transmisión eléctrica" };
 const tipo = t => NOMBRE_TIPO[t] || t;
 const fmt = n => Number(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
 
-// Tema: se guarda la elección; si no hay, se sigue la preferencia del sistema.
-const temaGuardado = localStorage.getItem("tema-mapa");
-let tema = temaGuardado || (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro");
+// Paleta: roja sobre grafito por defecto, o morada; el botón alterna entre ellas y se guarda la elección.
+let tema = localStorage.getItem("paleta-mapa") === "morado" ? "morado" : "oscuro";
 document.documentElement.dataset.tema = tema;
 
-const mapa = L.map("mapa", { zoomControl: false });
+// zoomSnap fraccionario: el encuadre inicial ajusta el área de estudio al alto disponible
+// en lugar de redondear al nivel de zoom entero inferior.
+const mapa = L.map("mapa", { zoomControl: false, zoomSnap: 0.25 });
 L.control.zoom({ position: "topright" }).addTo(mapa);
 L.control.scale({ position: "topright", imperial: false }).addTo(mapa);
 const esri = c => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${c}/MapServer/tile/{z}/{y}/{x}`;
-const BASE = { oscuro: "World_Dark_Gray", claro: "World_Light_Gray" };
-const fondo = L.tileLayer(esri(BASE[tema] + "_Base"), {
+L.tileLayer(esri("World_Dark_Gray_Base"), {
   attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap", maxZoom: 16 }).addTo(mapa);
-const rotulos = L.tileLayer(esri(BASE[tema] + "_Reference"), { maxZoom: 16, pane: "shadowPane" }).addTo(mapa);
+L.tileLayer(esri("World_Dark_Gray_Reference"), { maxZoom: 16, pane: "shadowPane" }).addTo(mapa);
 
 // Contexto: relieve sombreado del DEM y límites del IGAC, debajo de los datos del análisis.
 mapa.createPane("relieve").style.zIndex = 250;
@@ -182,9 +216,11 @@ mapa.getPane("relieve").classList.add("leaflet-relieve-pane");
 if (DATOS.relieve) L.imageOverlay("relieve.png", DATOS.relieve, { pane: "relieve", interactive: false }).addTo(mapa);
 mapa.createPane("limites").style.zIndex = 350;
 const capasLimites = [];
+// Desplazamiento en píxeles de rótulos que caen sobre focos; positivo en y es hacia abajo.
+const DESPLAZA = { "Río Guirripa": [52, 34], "Línea 115 kV": [0, -16] };
 const rotulo = (lat, lon, texto, clase) => lat == null ? null :
   L.tooltip({ permanent: true, direction: "center", className: `rotulo ${clase}`, interactive: false,
-              offset: clase === "depto" ? [0, -48] : [0, 0] })
+              offset: clase === "depto" ? [0, -48] : DESPLAZA[texto] || [0, 0] })
     .setLatLng([lat, lon]).setContent(texto).addTo(mapa);
 [["municipios", { weight: 0.9, dashArray: "4 2 1 2" }, "mpio"],
  ["departamentos", { weight: 1.8, dashArray: "6 2 1 2 1 2" }, "depto"]].forEach(([capa, estilo, clase]) => {
@@ -196,24 +232,56 @@ const rotulo = (lat, lon, texto, clase) => lat == null ? null :
 });
 const CORTO = [["Reserva Natural de la Sociedad Civil", "RNSC"], ["Línea de transmisión", "Línea"]];
 const corto = n => CORTO.reduce((s, [a, b]) => s.replace(a, b), n);
+// Los rótulos de más de 18 caracteres se parten en dos líneas en el espacio más cercano a la mitad.
+const dosLineas = t => {
+  if (t.length <= 18) return t;
+  const esp = [...t].map((c, i) => c === " " ? i : -1).filter(i => i > 0);
+  const i = esp.reduce((a, b) => Math.abs(b - t.length / 2) < Math.abs(a - t.length / 2) ? b : a);
+  return t.slice(0, i) + "<br>" + t.slice(i + 1);
+};
 // Las vías van sin rótulo; su nombre aparece al pasar el cursor.
 DATOS.geometrias.features.filter(f => f.properties.tipo !== "vía").forEach(f => rotulo(f.properties.rot_lat, f.properties.rot_lon,
-  corto(f.properties.nombre), `geom ${f.properties.tipo === "río" ? "rio" : ""}`));
+  dosLineas(corto(f.properties.nombre)), `geom ${f.properties.tipo === "río" ? "rio" : ""}`));
 
 const area = L.geoJSON(DATOS.area, { interactive: false,
-  style: () => ({ color: css("--limite"), weight: 1, dashArray: "2 4", fill: false }) }).addTo(mapa);mapa.fitBounds(area.getBounds(), { paddingTopLeft: [400, 20], paddingBottomRight: [262, 20] });
+  style: () => ({ color: css("--limite"), weight: 1, dashArray: "2 4", fill: false }) }).addTo(mapa);mapa.fitBounds(area.getBounds(), { paddingTopLeft: [395, 8], paddingBottomRight: [255, 8] });
 // Escala de los rótulos respecto al zoom inicial: más chicos al alejar, más grandes al acercar.
 const zoomInicial = mapa.getZoom();
 let focosListos = false;  // la capa de focos se crea más abajo
 const ajustarRotulos = () => {
   const z = mapa.getZoom();
   mapa.getContainer().dataset.escala = z < zoomInicial ? "lejos" : z > zoomInicial ? "cerca" : "media";
-  if (focosListos) capaFocos.eachLayer(c => c.setRadius(radio()));
+  if (focosListos) {
+    capaFocos.eachLayer(c => c.setRadius(radio() * FOCO[c.feature.properties.nivel_amenaza].escala));
+    dibujarAnillos();
+  }
 };
 // El radio de los focos también sigue al zoom: más chicos en la vista general.
-const radio = () => Math.max(2.2, Math.min(5.5, 3.5 + (mapa.getZoom() - zoomInicial) * 1.2));
+const radio = () => Math.max(1.6, Math.min(4.2, 2.6 + (mapa.getZoom() - zoomInicial) * 0.9));
 mapa.on("zoomend", ajustarRotulos);
 ajustarRotulos();
+
+// Franjas de distancia de la clasificación, debajo de las geometrías y de los focos.
+mapa.createPane("franjas").style.zIndex = 360;
+const franjas = L.geoJSON(DATOS.franjas || [], { pane: "franjas", interactive: false,
+  style: f => ({ stroke: false, fillColor: css("--franja"), fillOpacity: FRANJA[f.properties.nivel] }) }).addTo(mapa);
+
+// Anillos concéntricos alrededor de los focos en amenaza muy alta, con un brillo suave.
+// Van en su propia capa, debajo de todos los focos, para no tapar los de alta y media.
+mapa.createPane("anillos").style.zIndex = 395;
+mapa.getPane("anillos").classList.add("leaflet-anillos-pane");
+const ANILLOS = [{ k: 2, opacidad: 0.75 }, { k: 3.1, opacidad: 0.35 }];
+const capaAnillos = L.layerGroup().addTo(mapa);
+function dibujarAnillos() {
+  capaAnillos.clearLayers();
+  if (!visibles.has("Muy alta")) return;
+  const r = radio() * FOCO["Muy alta"].escala;
+  DATOS.focos.features.filter(f => f.properties.nivel_amenaza === "Muy alta").forEach(f => {
+    const ll = [f.geometry.coordinates[1], f.geometry.coordinates[0]];
+    ANILLOS.forEach(a => L.circleMarker(ll, { pane: "anillos", interactive: false, fill: false,
+      radius: r * a.k, weight: 1, color: css("--franja"), opacity: a.opacidad }).addTo(capaAnillos));
+  });
+}
 
 const capasGeom = {};
 const geoms = L.geoJSON(DATOS.geometrias, {
@@ -228,8 +296,11 @@ const geoms = L.geoJSON(DATOS.geometrias, {
 const visibles = new Set(NIVELES);
 const capaFocos = L.geoJSON(DATOS.focos, {
   filter: f => visibles.has(f.properties.nivel_amenaza),
-  pointToLayer: (f, ll) => L.circleMarker(ll, { radius: radio(), weight: 0.6, color: css("--borde-pt"),
-    fillColor: COLOR[f.properties.nivel_amenaza], fillOpacity: 0.95 }),
+  pointToLayer: (f, ll) => {
+    const e = FOCO[f.properties.nivel_amenaza];
+    return L.circleMarker(ll, { radius: radio() * e.escala, weight: e.grosor, stroke: e.grosor > 0,
+      color: css("--borde-pt"), fillColor: COLOR(f.properties.nivel_amenaza), fillOpacity: e.opacidad });
+  },
   onEachFeature: (f, capa) => {
     const p = f.properties;
     capa.bindTooltip(`<b>Foco ${p.id}</b> · ${p.fecha}<br>Amenaza ${p.nivel_amenaza.toLowerCase()}<br>` +
@@ -237,8 +308,10 @@ const capaFocos = L.geoJSON(DATOS.focos, {
   },
 }).addTo(mapa);
 focosListos = true;
+dibujarAnillos();
 
 function redibujar() {
+  dibujarAnillos();
   capaFocos.clearLayers();
   capaFocos.addData({ type: "FeatureCollection",
     features: DATOS.focos.features.filter(f => visibles.has(f.properties.nivel_amenaza)) });
@@ -247,7 +320,7 @@ function redibujar() {
 const total = DATOS.focos.features.length;
 document.getElementById("kpis").innerHTML = NIVELES.map(n => {
   const c = DATOS.conteo[n] || 0;
-  return `<button type="button" class="kpi" data-nivel="${n}" aria-pressed="true" style="--c:${COLOR[n]};--k:${COLOR[n]}26">` +
+  return `<button type="button" class="kpi" data-nivel="${n}" aria-pressed="true" style="--c:var(${VAR_NIVEL[n]});--k:color-mix(in srgb, var(${VAR_NIVEL[n]}) 15%, transparent)">` +
     `<b>${fmt(c)}</b><span><i></i>${n} · ${(100 * c / total).toFixed(1).replace(".", ",")} %</span></button>`;
 }).join("");
 document.querySelectorAll(".kpi").forEach(b => b.onclick = () => {
@@ -268,16 +341,14 @@ document.querySelectorAll("#tabla tr").forEach(tr => {
 const boton = document.getElementById("tema");
 function aplicarTema() {
   document.documentElement.dataset.tema = tema;
-  boton.textContent = tema === "oscuro" ? "Modo claro" : "Modo oscuro";
-  fondo.setUrl(esri(BASE[tema] + "_Base"));
-  rotulos.setUrl(esri(BASE[tema] + "_Reference"));
+  franjas.setStyle(franjas.options.style);
   area.setStyle(area.options.style());  capasLimites.forEach(([capa, estilo]) => capa.setStyle({ ...estilo, color: css("--muted"), fill: false }));
   geoms.eachLayer(c => c.setStyle(ESTILO[c.feature.properties.tipo]()));
   redibujar();
 }
 boton.onclick = () => {
-  tema = tema === "oscuro" ? "claro" : "oscuro";
-  localStorage.setItem("tema-mapa", tema);
+  tema = tema === "oscuro" ? "morado" : "oscuro";
+  localStorage.setItem("paleta-mapa", tema);
   aplicarTema();
 };
 aplicarTema();

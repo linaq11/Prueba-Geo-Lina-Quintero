@@ -4,6 +4,41 @@ Este proyecto reúne las herramientas necesarias para almacenar, administrar y a
 
 Sobre este entorno se desarrollan dos procesos de análisis. El primero clasifica la amenaza de los focos de calor según su distancia a las geometrías de referencia. El segundo extrae, transforma y carga (ETL) los datos de descargas eléctricas detectadas por el sensor GLM del satélite GOES-19.
 
+## Arquitectura
+
+Los scripts de la Parte 3 se ejecutan en el equipo local y llegan a la base de datos por un túnel SSH. La base de datos, pgAdmin y el ETL corren en la máquina virtual, con sus puertos limitados a `127.0.0.1`.
+
+```mermaid
+%%{init: {"flowchart": {"curve": "step"}}}%%
+flowchart TD
+    A("Equipo local") -.->|"SSH"| B("AWS EC2 · Ubuntu")
+    B --> C("Docker Compose")
+
+    C --> D("PostgreSQL 17<br/>PostGIS · TimescaleDB")
+    C --> E("pgAdmin")
+    C --> F("Contenedor ETL")
+
+    E --> D
+    I("NOAA · GOES-19") --> F
+    F --> D
+    D --> P("Consulta a 10 km y<br/>mapa de descargas")
+
+    J("OpenStreetMap") --> K("Python y GeoPandas<br/>10 geometrías y 1.000 focos aleatorios")
+    K -.->|"túnel SSH"| D
+    D --> L("Análisis espacial en SQL")
+
+    K --> M("Comparación de resultados")
+    L -.->|"túnel SSH"| M
+
+    M --> N("GeoPackage y CSV")
+    M --> O("Mapas PNG y HTML")
+
+    classDef default fill:#E8F2FC,stroke:#C9DDF2,stroke-width:1px,color:#1F4F7F
+    linkStyle default stroke:#8C99A3,stroke-width:1.2px
+```
+
+Las líneas punteadas son conexiones desde el equipo local por SSH.
+
 ## Requisitos previos
 
 Antes de comenzar, se necesita:

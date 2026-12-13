@@ -9,9 +9,9 @@ Para ejecutar la Parte 2 de la prueba, se configuró una máquina virtual (VM) e
 
 ## 1. Requisitos previos
 
-Antes de crear la máquina virtual, se configuró una alerta de presupuesto mensual de USD 5 en AWS Budgets, con notificación por correo electrónico para hacer seguimiento al consumo.
+Antes de crear la máquina virtual, se configuró una alerta de presupuesto mensual de USD 5 en AWS Budgets, con notificación por correo electrónico para hacer seguimiento al consumo. En la consola de AWS: **Billing and Cost Management > Budgets > Create budget**, plantilla **Monthly cost budget**, monto USD 5 y el correo que recibirá los avisos.
 
-También se configuró AWS CLI v2, la herramienta que permite administrar los recursos de AWS desde la terminal, y se verificó el acceso a la cuenta.
+También se configuró AWS CLI v2, la herramienta que permite administrar los recursos de AWS desde la terminal, y se verificó el acceso a la cuenta desde el **equipo local**. `aws login` abre el navegador para iniciar sesión con la cuenta de la consola; funciona con la versión 2.43.7 del CLI. Si una versión anterior no reconoce el comando, se puede usar `aws configure sso --profile keraunos` o `aws configure --profile keraunos` con llaves de acceso.
 
 ```bash
 aws configure set region us-east-1 --profile keraunos
@@ -70,9 +70,18 @@ aws ec2 revoke-security-group-ingress --profile keraunos --region us-east-1 \
 
 Una vez creada la máquina virtual, se copia y ejecuta el script `setup.sh`. Para ello, se reemplaza `<IP>` por la dirección pública de la máquina virtual que proporcionó el script anterior.
 
+En el **equipo local**, se copia el script y se abre la conexión:
+
 ```bash
 scp -i ~/.ssh/prueba-geo.pem infra/setup.sh ubuntu@<IP>:~/
 ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP>
+```
+
+La primera conexión pregunta si se confía en la huella del servidor; se responde `yes`. Si la conexión falla, ver [Solución de errores frecuentes](../README.md#solución-de-errores-frecuentes).
+
+En la **VM**, se ejecuta el script y se cierra la sesión:
+
+```bash
 sudo bash setup.sh
 exit
 ```
@@ -88,12 +97,18 @@ Para aplicar los nuevos permisos de Docker, es necesario cerrar la sesión y vol
 
 ## 4. Verificación de la instalación
 
-Para comprobar el funcionamiento de Docker y consultar la memoria disponible, se ejecutan los siguientes comandos:
+Para comprobar el funcionamiento de Docker y consultar la memoria disponible, se vuelve a conectar desde el **equipo local**:
 
 ```bash
 ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP>
+```
+
+Y en la **VM** se ejecuta lo siguiente; `exit` regresa al equipo local, donde continúa la Parte 2 del README principal:
+
+```bash
 docker run --rm hello-world
 free -h
+exit
 ```
 
 La prueba `hello-world` permite comprobar que Docker puede descargar y ejecutar un contenedor sin permisos adicionales.
@@ -132,6 +147,6 @@ Al volver a iniciar la máquina, AWS le asigna una nueva dirección IP pública.
 
 ```bash
 aws ec2 describe-instances --profile keraunos --region us-east-1 \
-  --filters Name=tag:Name,Values=prueba-geo \
+  --filters Name=tag:Name,Values=prueba-geo Name=instance-state-name,Values=pending,running,stopping,stopped \
   --query 'Reservations[0].Instances[0].PublicIpAddress' --output text
 ```

@@ -410,7 +410,7 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
    python analisis/resultados.py
    ```
 
-6. **Generar los mapas** (equipo local; no necesita el túnel, lee los GeoPackage, pero sí conexión a internet para descargar el mapa base de Esri):
+6. **Generar el mapa estático** (equipo local; no necesita el túnel, lee los GeoPackage, pero sí conexión a internet para descargar el mapa base de Esri):
 
    ```bash
    python analisis/mapa_amenaza.py
@@ -425,12 +425,10 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 | `analisis/resultados.gpkg` | Tablas `geometrias_referencia` y `focos_calor` exportadas desde PostGIS, con `distancia_m`, `id_geometria_cercana` y `nivel_amenaza`. |
 | `analisis/comparacion_conteos.csv` | Conteo por nivel de amenaza en cada forma de cálculo. |
 | `analisis/resumen_amenaza.csv` | Focos por nivel de amenaza y por geometría más cercana. |
-| `analisis/mapa_amenaza.png` | Mapa estático de los focos coloreados por nivel de amenaza. |
-| `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
+| `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, muestra las franjas de 500 m, 2.000 m y 5.000 m alrededor de las geometrías, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
 | `analisis/plantilla_mapa.html` | Plantilla del mapa interactivo. `resultados.py` la completa con los datos y genera `mapa_amenaza.html`. |
 | `analisis/mapa_amenaza_relieve.png` | Mapa en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
 | `analisis/contexto.gpkg`, `analisis/dem.tif`, `analisis/relieve.png` | Capas de contexto de los mapas: límites del IGAC, DEM Copernicus en EPSG:9377 y relieve sombreado para el mapa interactivo. |
-| `analisis/mapa_amenaza_satelital.png` | El mismo mapa sobre la imagen satelital de Esri, aclarada con una máscara blanca translúcida para que se lean los focos y las geometrías. |
 
 ### Resultados
 
@@ -460,7 +458,7 @@ Focos por geometría más cercana y nivel de amenaza:
 | 10 | Reserva Natural de la Sociedad Civil Palmarito Casanare | área protegida | 2 | 4 | 5 | 17 | 28 |
 | | Total | | 39 | 89 | 190 | 682 | 1.000 |
 
-![Mapa de amenaza de los focos de calor](analisis/mapa_amenaza.png)
+![Mapa de amenaza de los focos de calor](analisis/mapa_amenaza_relieve.png)
 
 ## Parte 4. ETL de descargas eléctricas GLM
 
@@ -718,7 +716,7 @@ python etl/mapa_rayos_3d.py --fecha 2026-10-05 --hora 20 --csv glm.csv
 
 Para la hora del 5 de octubre informa 27.881 descargas en 1.016 hexágonos, con 812 en el más activo. El script comprueba que la suma de los hexágonos sea igual al número de descargas.
 
-La página se abre en el navegador y necesita conexión a internet: carga deck.gl y MapLibre desde unpkg, el mapa base oscuro de CARTO y los mosaicos de elevación de AWS Terrain Tiles para el sombreado, sin llaves de acceso. Se gira con clic derecho y arrastrar, y el panel permite cambiar entre la vista inclinada y la vista desde arriba.
+La página se abre en el navegador y necesita conexión a internet: carga deck.gl y MapLibre desde unpkg, el mapa base oscuro de CARTO y los mosaicos de elevación de AWS Terrain Tiles para el sombreado, sin llaves de acceso. Se gira con clic derecho y arrastrar, y el panel permite cambiar entre la vista inclinada y la vista desde arriba, y entre dos rampas de color (cálida o azul) con el botón «Paleta».
 
 ## Solución de errores frecuentes
 

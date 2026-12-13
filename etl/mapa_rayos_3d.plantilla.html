@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Descargas eléctricas GLM en 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@9.1.14/dist.min.js"></script>
+<style>
+  :root {
+    --fondo: #0b1016;
+    --panel: rgba(13, 19, 26, 0.86);
+    --borde: rgba(148, 163, 184, 0.16);
+    --texto: #e7edf3;
+    --tenue: #93a1af;
+    --cifra: #fbc36a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #mapa { position: fixed; inset: 0; }
+  .panel {
+    position: fixed; left: 16px; bottom: 28px; width: 320px; max-width: calc(100vw - 32px);
+    padding: 16px 18px; background: var(--panel); border: 1px solid var(--borde);
+    border-radius: 10px; backdrop-filter: blur(6px); line-height: 1.45; font-size: 13px;
+  }
+  .panel h1 { margin: 0 0 2px; font-size: 16px; font-weight: 600; text-wrap: balance; }
+  .panel .cuando { margin: 0 0 12px; color: var(--tenue); }
+  .cifras { display: flex; gap: 22px; margin-bottom: 14px; }
+  .cifras div { display: flex; flex-direction: column; }
+  .cifras b { font-size: 22px; font-weight: 600; color: var(--cifra);
+    font-variant-numeric: tabular-nums; }
+  .cifras span { color: var(--tenue); font-size: 12px; }
+  .rampa { height: 10px; border-radius: 3px; }
+  .marcas { position: relative; height: 16px; margin-top: 3px; color: var(--tenue);
+    font-size: 11px; font-variant-numeric: tabular-nums; }
+  .marcas span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .marcas span:first-child { transform: none; }
+  .marcas span:last-child { transform: translateX(-100%); }
+  .nota { margin: 8px 0 12px; color: var(--tenue); font-size: 12px; }
+  .vistas { display: flex; gap: 6px; }
+  .vistas button {
+    flex: 1; padding: 6px 8px; font: inherit; font-size: 12px; color: var(--texto);
+    background: rgba(148, 163, 184, 0.10); border: 1px solid var(--borde); border-radius: 6px;
+    cursor: pointer;
+  }
+  .vistas button[aria-pressed="true"] { background: rgba(251, 195, 106, 0.16);
+    border-color: rgba(251, 195, 106, 0.55); }
+  .vistas button:focus-visible { outline: 2px solid var(--cifra); outline-offset: 2px; }
+  .fuente { margin: 12px 0 0; color: var(--tenue); font-size: 11px; }
+  .maplibregl-ctrl-attrib { background: rgba(13, 19, 26, 0.7) !important; color: var(--tenue); }
+  .maplibregl-ctrl-attrib a { color: var(--tenue) !important; }
+  @media (max-width: 560px) {
+    .panel { left: 8px; right: 8px; bottom: 24px; width: auto; padding: 12px 14px; }
+    .cifras b { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<div id="mapa" role="img" aria-label="Mapa en 3D de las descargas eléctricas agrupadas en hexágonos"></div>
+
+<section class="panel" aria-label="Leyenda">
+  <h1>Descargas eléctricas GLM</h1>
+  <p class="cuando" id="cuando"></p>
+  <div class="cifras">
+    <div><b id="total"></b><span>descargas en la hora</span></div>
+    <div><b id="maximo"></b><span>en el hexágono más activo</span></div>
+  </div>
+  <div class="rampa" id="rampa"></div>
+  <div class="marcas" id="marcas"></div>
+  <p class="nota" id="nota"></p>
+  <div class="vistas" role="group" aria-label="Vista">
+    <button type="button" id="inclinada" aria-pressed="true">Inclinada</button>
+    <button type="button" id="arriba" aria-pressed="false">Desde arriba</button>
+  </div>
+  <p class="fuente">Datos: NOAA, GOES-19 GLM L2 LCFA. Clic derecho y arrastrar para girar.</p>
+</section>
+
+<script>
+const DATOS = /*DATOS*/null;
+
+// Rampa secuencial de violeta oscuro a amarillo claro, legible sobre fondo oscuro.
+const RAMPA = [[84, 52, 168], [124, 50, 164], [176, 50, 126], [224, 88, 88],
+               [246, 146, 60], [252, 206, 104], [255, 243, 196]];
+const raiz = n => Math.sqrt(n) / Math.sqrt(DATOS.maximo);
+
+function color(n) {
+  const t = Math.min(1, raiz(n)) * (RAMPA.length - 1);
+  const i = Math.min(RAMPA.length - 2, Math.floor(t));
+  const f = t - i;
+  return RAMPA[i].map((c, k) => Math.round(c + (RAMPA[i + 1][k] - c) * f));
+}
+
+const fmt = new Intl.NumberFormat("es-CO");
+document.getElementById("cuando").textContent = `${DATOS.fecha}, ${DATOS.hora}`;
+document.getElementById("total").textContent = fmt.format(DATOS.total);
+document.getElementById("maximo").textContent = fmt.format(DATOS.maximo);
+document.getElementById("nota").textContent =
+  `Cada hexágono tiene un radio de ${fmt.format(DATOS.lado_m / 1000)} km, medido desde el centro ` +
+  `hasta sus vértices en EPSG:9377. Cuantas más descargas eléctricas se registran, mayor es la ` +
+  `altura y más intenso el color. Ambas representaciones utilizan una escala de raíz cuadrada.`;
+
+document.getElementById("rampa").style.background =
+  `linear-gradient(90deg, ${RAMPA.map(c => `rgb(${c})`).join(", ")})`;
+const marcas = [1, 25, 100, 300].filter(n => n < DATOS.maximo * 0.85).concat(DATOS.maximo);
+document.getElementById("marcas").innerHTML = marcas
+  .map(n => `<span style="left:${(raiz(n) * 100).toFixed(1)}%">${fmt.format(n)}</span>`)
+  .join("");
+
+const VISTA_INCLINADA = { center: [-75.4, 4.4], zoom: 5.45, pitch: 50, bearing: -14 };
+const VISTA_ARRIBA = { center: [-75.2, 4.8], zoom: 4.9, pitch: 0, bearing: 0 };
+
+const mapa = new maplibregl.Map({
+  container: "mapa",
+  style: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+  ...VISTA_INCLINADA,
+  maxPitch: 70,
+  attributionControl: { compact: true },
+});
+mapa.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+
+// Sombreado de relieve con los mosaicos públicos de elevación de AWS (Terrain Tiles).
+// Va debajo de la capa de agua, para que el mar no muestre el relieve del fondo marino.
+mapa.on("load", () => {
+  mapa.addSource("relieve", {
+    type: "raster-dem",
+    tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+    tileSize: 256,
+    encoding: "terrarium",
+    maxzoom: 12,
+    attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Relieve: Mapzen, AWS Terrain Tiles</a>',
+  });
+  const capasBase = mapa.getStyle().layers;
+  const agua = capasBase.find(c => c.id === "water") || capasBase.find(c => c.type === "symbol");
+  mapa.addLayer({
+    id: "sombreado",
+    type: "hillshade",
+    source: "relieve",
+    paint: {
+      "hillshade-exaggeration": 0.6,
+      "hillshade-illumination-direction": 315,
+      "hillshade-shadow-color": "#000000",
+      "hillshade-highlight-color": "#56636f",
+      "hillshade-accent-color": "#151c24",
+    },
+  }, agua && agua.id);
+});
+
+const capas = [
+  new deck.ColumnLayer({
+    id: "hexagonos",
+    data: DATOS.celdas,
+    diskResolution: 6,
+    radius: DATOS.lado_m,
+    angle: 90,
+    coverage: 0.92,
+    extruded: true,
+    elevationScale: 150000 / Math.sqrt(DATOS.maximo),
+    getPosition: d => [d[0], d[1]],
+    getElevation: d => Math.sqrt(d[2]),
+    getFillColor: d => color(d[2]),
+    material: { ambient: 0.5, diffuse: 0.6, shininess: 28, specularColor: [60, 60, 60] },
+    pickable: true,
+    autoHighlight: true,
+    highlightColor: [255, 255, 255, 90],
+  }),
+];
+
+const superposicion = new deck.MapboxOverlay({
+  interleaved: false,
+  layers: capas,
+  getTooltip: ({ object }) => object && object.length === 3 && {
+    html: `<b>${fmt.format(object[2])}</b> descarga${object[2] === 1 ? "" : "s"}`,
+    style: { background: "rgba(13,19,26,0.92)", color: "#e7edf3", fontSize: "12px",
+             fontFamily: '"IBM Plex Sans", system-ui, sans-serif', borderRadius: "6px",
+             padding: "6px 9px" },
+  },
+});
+mapa.addControl(superposicion);
+
+const botones = { inclinada: VISTA_INCLINADA, arriba: VISTA_ARRIBA };
+const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+for (const [id, vista] of Object.entries(botones)) {
+  document.getElementById(id).addEventListener("click", () => {
+    for (const otro of Object.keys(botones)) {
+      document.getElementById(otro).setAttribute("aria-pressed", String(otro === id));
+    }
+    quieto ? mapa.jumpTo(vista) : mapa.easeTo({ ...vista, duration: 1200 });
+  });
+}
+</script>
+</body>
+</html>

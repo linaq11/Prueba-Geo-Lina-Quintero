@@ -479,6 +479,9 @@ El proceso ETL (extracción, transformación y carga) descarga, prepara y almace
 | `etl/flashes_10km.sql` | Consulta opcional de descargas a 10 km de las geometrías de la Parte 3, para una hora. |
 | `etl/mapa_rayos.py` | Mapa de las descargas: densidad, acercamiento a Bogotá y conteo por minuto. |
 | `etl/limites.gpkg` | Límites de países, departamentos y Bogotá D. C. usados en el mapa de las descargas. |
+| `etl/mapa_rayos_3d.py` | Mapa interactivo en 3D de las descargas, agrupadas en hexágonos. |
+| `etl/mapa_rayos_3d.plantilla.html` | Plantilla de la página del mapa en 3D. |
+| `etl/mapa_rayos_3d.html` | Mapa en 3D generado para el 5 de octubre de 2026, de 20:00 a 21:00 UTC. |
 
 ### Etapas
 
@@ -702,6 +705,20 @@ Los límites están en `etl/limites.gpkg`, recortados a la región del mapa para
 | `bogota_igac` | IGAC, Cartografía Temática Municipal 2024, capa de municipios, código `11001`. | Simplificada con una tolerancia de 20 m en EPSG:9377. |
 
 El límite de Bogotá viene del IGAC porque el de Natural Earth está generalizado para escala 1:10.000.000, con vértices separados por una mediana de 1,8 km, y deforma el acercamiento.
+
+### Mapa en 3D
+
+El script `etl/mapa_rayos_3d.py` genera `etl/mapa_rayos_3d.html`, una página interactiva en la que las descargas de la hora se agrupan en hexágonos. Cada hexágono tiene un radio de 10 km, medido desde el centro hasta sus vértices en EPSG:9377. Cuantas más descargas eléctricas se registran, mayor es la altura y más intenso el color. Ambas representaciones utilizan una escala de raíz cuadrada. Debajo de las columnas se muestra el sombreado del relieve.
+
+Lee los datos igual que `etl/mapa_rayos.py`, de la base de datos o de la exportación en CSV, y se ejecuta en el **equipo local**:
+
+```bash
+python etl/mapa_rayos_3d.py --fecha 2026-10-05 --hora 20 --csv glm.csv
+```
+
+Para la hora del 5 de octubre informa 27.881 descargas en 1.016 hexágonos, con 812 en el más activo. El script comprueba que la suma de los hexágonos sea igual al número de descargas.
+
+La página se abre en el navegador y necesita conexión a internet: carga deck.gl y MapLibre desde unpkg, el mapa base oscuro de CARTO y los mosaicos de elevación de AWS Terrain Tiles para el sombreado, sin llaves de acceso. Se gira con clic derecho y arrastrar, y el panel permite cambiar entre la vista inclinada y la vista desde arriba.
 
 ## Solución de errores frecuentes
 

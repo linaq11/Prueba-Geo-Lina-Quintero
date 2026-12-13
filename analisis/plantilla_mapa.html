@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amenaza de focos de calor, Orinoquía</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>
+  :root {
+    --bg: #09090b; --panel: rgba(255,255,255,.04); --panel2: rgba(255,255,255,.065); --line: rgba(255,255,255,.09);
+    --fg: #f4f4f5; --muted: #a1a1aa; --hi: rgba(255,255,255,.07);
+    --accent: #38bdf8; --accent-soft: rgba(56,189,248,.14);
+    --muy-alta: #f43f5e; --alta: #fb923c; --media: #facc15; --baja: #94a3b8;
+    --f: "Geist", system-ui, sans-serif; --m: "Geist Mono", ui-monospace, Consolas, monospace;
+    --vidrio: rgba(17,17,20,.78); --vidrio2: rgba(17,17,20,.82); --tip: rgba(24,24,27,.95); --attr: rgba(9,9,11,.6);
+    --sombra: 0 1px 1px rgba(0,0,0,.3), 0 18px 40px -20px rgba(0,0,0,.75); --velo: rgba(244,63,94,.16);
+    --borde-pt: #09090b; --via: #e4e4e7; --rio: #38bdf8; --red: #c084fc; --prot: #4ade80; --limite: #a1a1aa;
+    color-scheme: dark;
+  }
+  :root[data-tema="claro"] {
+    --bg: #f4f4f5; --panel2: rgba(0,0,0,.04); --line: rgba(0,0,0,.1);
+    --fg: #18181b; --muted: #52525b; --hi: rgba(255,255,255,.7);
+    --accent: #0284c7;
+    --vidrio: rgba(255,255,255,.8); --vidrio2: rgba(255,255,255,.86); --tip: rgba(255,255,255,.97); --attr: rgba(255,255,255,.7);
+    --sombra: 0 1px 1px rgba(0,0,0,.06), 0 18px 40px -22px rgba(0,0,0,.3); --velo: rgba(244,63,94,.08);
+    --borde-pt: #3f3f46; --via: #57534e; --rio: #0284c7; --red: #7e22ce; --prot: #16a34a; --limite: #52525b;
+    color-scheme: light;
+  }
+  .leaflet-relieve-pane { mix-blend-mode: overlay; opacity: .55; }
+  :root[data-tema="claro"] .leaflet-relieve-pane { mix-blend-mode: multiply; opacity: .5; }
+  /* Rótulos: el tamaño sigue al zoom (data-escala en #mapa) para no tapar los focos en la vista general. */
+  .leaflet-tooltip.rotulo { background: none; border: 0; box-shadow: none; padding: 0; color: var(--fg);
+    font: 500 10px/1.2 var(--f); text-shadow: 0 0 2px var(--bg), 0 0 2px var(--bg); white-space: nowrap; opacity: .9; }
+  .leaflet-tooltip.rotulo::before { display: none; }
+  .leaflet-tooltip.rotulo.rio { color: var(--rio); font-style: italic; }
+  .leaflet-tooltip.rotulo.mpio { color: var(--muted); font-weight: 400; font-style: italic; font-size: 9.5px; }
+  .leaflet-tooltip.rotulo.depto { color: var(--muted); font-weight: 600; font-size: 10.5px; letter-spacing: .3em; opacity: .75; }
+  #mapa[data-escala="cerca"] .rotulo { font-size: 11.5px; font-weight: 600; }
+  #mapa[data-escala="cerca"] .rotulo.mpio { font-size: 11px; font-weight: 400; }
+  #mapa[data-escala="cerca"] .rotulo.depto { font-size: 12.5px; }
+  #mapa[data-escala="lejos"] .rotulo { font-size: 8.5px; }
+  #mapa[data-escala="lejos"] .rotulo.mpio { display: none; }
+  #mapa[data-escala="lejos"] .rotulo.depto { font-size: 9px; }
+  .cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tema { all: unset; cursor: pointer; font-size: 11.5px; color: var(--fg); border: 1px solid var(--line); border-radius: 999px;
+    padding: 3px 10px; background: var(--panel2); white-space: nowrap; }
+  .tema:hover { border-color: var(--muted); }
+  .tema:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 var(--f); -webkit-font-smoothing: antialiased; }
+  #mapa { position: absolute; inset: 0; background: var(--bg); }
+  .velo { position: absolute; inset: 0; pointer-events: none; z-index: 500;
+    background: radial-gradient(700px 360px at 18% -80px, var(--velo), transparent 70%); }
+  aside { position: absolute; z-index: 1000; top: 16px; left: 16px; bottom: 16px; width: 370px;
+    display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding-right: 2px; }
+  .panel { background: linear-gradient(180deg, var(--hi), transparent 45%), var(--vidrio);
+    backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--line); border-radius: 16px; padding: 16px;
+    box-shadow: var(--sombra), inset 0 1px 0 var(--hi);
+    display: flex; flex-direction: column; gap: 12px; }
+  .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; margin: 0; text-wrap: balance;
+    background: linear-gradient(180deg, var(--fg) 30%, var(--muted)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0; }
+  .kpis { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .kpi { all: unset; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    background: radial-gradient(120% 90% at 0% 0%, var(--k), transparent 60%), var(--vidrio2);
+    backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+    transition: opacity .15s, border-color .15s; }
+  .kpi b { display: block; font-size: 26px; font-weight: 600; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .kpi span { font-size: 11.5px; color: var(--muted); }
+  .kpi i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+  .kpi[aria-pressed="false"] { opacity: .38; }
+  .kpi:hover { border-color: color-mix(in srgb, var(--c) 50%, transparent); }
+  .kpi:focus-visible, tr:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  td { padding: 7px 4px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  td.n { text-align: right; font-family: var(--m); font-size: 12px; white-space: nowrap; }
+  td.barra { width: 76px; }
+  td.barra div { height: 6px; border-radius: 3px; background: var(--line); position: relative; }
+  td.barra i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--muy-alta); }
+  td small { color: var(--muted); font-size: 11.5px; }
+  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--panel2); }
+  .leyenda-mapa { position: absolute; z-index: 1000; right: 16px; bottom: 40px; width: 230px; gap: 10px; padding: 14px; }
+  .leyenda { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--fg); }
+  .leyenda span { display: flex; align-items: center; gap: 8px; }
+  .leyenda small { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .sim { width: 18px; height: 10px; flex: none; }
+  .pt { width: 12px; height: 12px; flex: none; margin: 0 3px; }
+  .pie { font-size: 12px; color: var(--muted); margin: 0; }
+  .pie code { font-family: var(--m); font-size: 11.5px; color: var(--fg); }
+  .coords { position: absolute; z-index: 1000; right: 64px; top: 16px; font: 12px var(--m); color: var(--muted);
+    background: var(--vidrio); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+    font-variant-numeric: tabular-nums; }
+  .leaflet-interactive:focus { outline: none; }
+  .leaflet-tooltip { background: var(--tip); color: var(--fg); border: 1px solid var(--line); font: 12.5px/1.55 var(--f); }
+  .leaflet-tooltip b { font-weight: 600; }
+  .leaflet-control-zoom a { background: var(--tip) !important; color: var(--fg) !important; border-color: var(--line) !important; }
+  .leaflet-control-scale-line { background: var(--vidrio); color: var(--muted); border-color: var(--muted); }
+  .leaflet-control-attribution { background: var(--attr) !important; color: var(--muted) !important; }
+  .leaflet-control-attribution a { color: var(--muted) !important; }
+  @media (max-width: 640px) { aside { top: auto; height: 58%; width: auto; right: 16px; } .coords, .leyenda-mapa { display: none; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="mapa" role="application" aria-label="Mapa de amenaza de focos de calor en la Orinoquía"></div>
+<div class="velo"></div>
+<aside>
+  <section class="panel">
+    <div class="cab"><div class="lbl">Parte 3 · Orinoquía · Meta y Casanare</div>
+      <button type="button" class="tema" id="tema" aria-label="Cambiar entre modo claro y oscuro">Modo claro</button></div>
+    <h1>Amenaza de focos de calor por distancia</h1>
+    <p class="sub">Nivel de amenaza de 1.000 focos según la distancia a la más cercana de 10 geometrías de referencia, medida en metros en EPSG:9377.</p>
+  </section>
+  <div class="kpis" id="kpis"></div>
+  <section class="panel">
+    <div class="lbl">Focos en amenaza muy alta por geometría</div>
+    <table><tbody id="tabla"></tbody></table>
+  </section>
+  <p class="pie">Clic en un nivel para mostrarlo u ocultarlo. Fuente: geometrías de referencia de OpenStreetMap (© colaboradores de OSM, ODbL), elegidas al azar; focos de calor generados aleatoriamente con <code>analisis/generar_datos.py</code> (semilla 2026); clasificación calculada en PostGIS. Límites administrativos: IGAC, Cartografía Temática Municipal 2024. Relieve: Copernicus DEM GLO-30 (ESA). Coordenadas en WGS 84 (EPSG:4326). Mapa base: Esri.</p>
+</aside>
+<section class="panel leyenda-mapa" aria-label="Leyenda">
+  <div class="lbl">Nivel de amenaza</div>
+  <div class="leyenda">
+    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#f43f5e" style="stroke:var(--borde-pt)"/></svg>Muy alta<small>menos de 500 m</small></span>
+    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#fb923c" style="stroke:var(--borde-pt)"/></svg>Alta<small>500 a menos de 2.000 m</small></span>
+    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#facc15" style="stroke:var(--borde-pt)"/></svg>Media<small>2.000 a 5.000 m</small></span>
+    <span><svg class="pt"><circle cx="6" cy="6" r="5" fill="#94a3b8" style="stroke:var(--borde-pt)"/></svg>Baja<small>más de 5.000 m</small></span>
+  </div>  <div class="lbl">Geometrías de referencia</div>
+  <div class="leyenda">
+    <span><svg class="sim"><rect x="1" y="1" width="16" height="8" rx="2" fill-opacity=".25" style="fill:var(--prot);stroke:var(--prot)"/></svg>Área protegida</span>
+    <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="2.2" style="stroke:var(--rio)"/></svg>Río</span>
+    <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="2" style="stroke:var(--via)"/></svg>Vía</span>
+    <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="2" stroke-dasharray="4 3" style="stroke:var(--red)"/></svg>Línea de transmisión eléctrica</span>
+    <span><svg class="sim"><rect x="1" y="1" width="16" height="8" fill="none" stroke-dasharray="2 2" style="stroke:var(--limite)"/></svg>Área de estudio</span>
+  </div>
+  <div class="lbl">Contexto</div>
+  <div class="leyenda">
+    <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="1.8" stroke-dasharray="6 2 1 2 1 2" style="stroke:var(--muted)"/></svg>Límite departamental</span>
+    <span><svg class="sim"><line x1="0" y1="5" x2="18" y2="5" stroke-width="0.9" stroke-dasharray="4 2 1 2" style="stroke:var(--muted)"/></svg>Límite municipal</span>
+    <span><svg class="sim"><rect x="1" y="1" width="16" height="8" rx="2" fill="#8a8a8a" fill-opacity=".5"/></svg>Relieve sombreado (DEM)</span>
+  </div>
+</section>
+<div class="coords" id="coords">Lat -, Lon -</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
+const DATOS = __DATOS__;
+const NIVELES = ["Muy alta", "Alta", "Media", "Baja"];
+const COLOR = { "Muy alta": "#f43f5e", "Alta": "#fb923c", "Media": "#facc15", "Baja": "#94a3b8" };
+// Los colores de líneas y bordes salen de las variables CSS del tema activo.
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ESTILO = {
+  "área protegida": () => ({ color: css("--prot"), weight: 1.2, fillColor: css("--prot"), fillOpacity: 0.18 }),
+  "río": () => ({ color: css("--rio"), weight: 2.4 }),
+  "vía": () => ({ color: css("--via"), weight: 2, opacity: 0.85 }),
+  "red eléctrica": () => ({ color: css("--red"), weight: 2, dashArray: "6 5" }),
+};
+const NOMBRE_TIPO = { "red eléctrica": "línea de transmisión eléctrica" };
+const tipo = t => NOMBRE_TIPO[t] || t;
+const fmt = n => Number(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
+
+// Tema: se guarda la elección; si no hay, se sigue la preferencia del sistema.
+const temaGuardado = localStorage.getItem("tema-mapa");
+let tema = temaGuardado || (matchMedia("(prefers-color-scheme: light)").matches ? "claro" : "oscuro");
+document.documentElement.dataset.tema = tema;
+
+const mapa = L.map("mapa", { zoomControl: false });
+L.control.zoom({ position: "topright" }).addTo(mapa);
+L.control.scale({ position: "topright", imperial: false }).addTo(mapa);
+const esri = c => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${c}/MapServer/tile/{z}/{y}/{x}`;
+const BASE = { oscuro: "World_Dark_Gray", claro: "World_Light_Gray" };
+const fondo = L.tileLayer(esri(BASE[tema] + "_Base"), {
+  attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap", maxZoom: 16 }).addTo(mapa);
+const rotulos = L.tileLayer(esri(BASE[tema] + "_Reference"), { maxZoom: 16, pane: "shadowPane" }).addTo(mapa);
+
+// Contexto: relieve sombreado del DEM y límites del IGAC, debajo de los datos del análisis.
+mapa.createPane("relieve").style.zIndex = 250;
+mapa.getPane("relieve").classList.add("leaflet-relieve-pane");
+if (DATOS.relieve) L.imageOverlay("relieve.png", DATOS.relieve, { pane: "relieve", interactive: false }).addTo(mapa);
+mapa.createPane("limites").style.zIndex = 350;
+const capasLimites = [];
+const rotulo = (lat, lon, texto, clase) => lat == null ? null :
+  L.tooltip({ permanent: true, direction: "center", className: `rotulo ${clase}`, interactive: false,
+              offset: clase === "depto" ? [0, -48] : [0, 0] })
+    .setLatLng([lat, lon]).setContent(texto).addTo(mapa);
+[["municipios", { weight: 0.9, dashArray: "4 2 1 2" }, "mpio"],
+ ["departamentos", { weight: 1.8, dashArray: "6 2 1 2 1 2" }, "depto"]].forEach(([capa, estilo, clase]) => {
+  if (!DATOS[capa]) return;
+  capasLimites.push([L.geoJSON(DATOS[capa], { pane: "limites", interactive: false,
+    style: () => ({ ...estilo, color: css("--muted"), fill: false }) }).addTo(mapa), estilo]);
+  DATOS[capa].features.forEach(f => rotulo(f.properties.rot_lat, f.properties.rot_lon,
+    clase === "depto" ? f.properties.nombre.toUpperCase() : f.properties.nombre, clase));
+});
+const CORTO = [["Reserva Natural de la Sociedad Civil", "RNSC"], ["Línea de transmisión", "Línea"]];
+const corto = n => CORTO.reduce((s, [a, b]) => s.replace(a, b), n);
+// Las vías van sin rótulo; su nombre aparece al pasar el cursor.
+DATOS.geometrias.features.filter(f => f.properties.tipo !== "vía").forEach(f => rotulo(f.properties.rot_lat, f.properties.rot_lon,
+  corto(f.properties.nombre), `geom ${f.properties.tipo === "río" ? "rio" : ""}`));
+
+const area = L.geoJSON(DATOS.area, { interactive: false,
+  style: () => ({ color: css("--limite"), weight: 1, dashArray: "2 4", fill: false }) }).addTo(mapa);mapa.fitBounds(area.getBounds(), { paddingTopLeft: [400, 20], paddingBottomRight: [262, 20] });
+// Escala de los rótulos respecto al zoom inicial: más chicos al alejar, más grandes al acercar.
+const zoomInicial = mapa.getZoom();
+let focosListos = false;  // la capa de focos se crea más abajo
+const ajustarRotulos = () => {
+  const z = mapa.getZoom();
+  mapa.getContainer().dataset.escala = z < zoomInicial ? "lejos" : z > zoomInicial ? "cerca" : "media";
+  if (focosListos) capaFocos.eachLayer(c => c.setRadius(radio()));
+};
+// El radio de los focos también sigue al zoom: más chicos en la vista general.
+const radio = () => Math.max(2.2, Math.min(5.5, 3.5 + (mapa.getZoom() - zoomInicial) * 1.2));
+mapa.on("zoomend", ajustarRotulos);
+ajustarRotulos();
+
+const capasGeom = {};
+const geoms = L.geoJSON(DATOS.geometrias, {
+  style: f => ESTILO[f.properties.tipo](),
+  onEachFeature: (f, capa) => {
+    const p = f.properties;
+    capasGeom[p.id] = capa;
+    capa.bindTooltip(`<b>${p.nombre}</b><br>${tipo(p.tipo)}<br>${p.focos_muy_alta} focos en amenaza muy alta`, { sticky: true });
+  },
+}).addTo(mapa);
+
+const visibles = new Set(NIVELES);
+const capaFocos = L.geoJSON(DATOS.focos, {
+  filter: f => visibles.has(f.properties.nivel_amenaza),
+  pointToLayer: (f, ll) => L.circleMarker(ll, { radius: radio(), weight: 0.6, color: css("--borde-pt"),
+    fillColor: COLOR[f.properties.nivel_amenaza], fillOpacity: 0.95 }),
+  onEachFeature: (f, capa) => {
+    const p = f.properties;
+    capa.bindTooltip(`<b>Foco ${p.id}</b> · ${p.fecha}<br>Amenaza ${p.nivel_amenaza.toLowerCase()}<br>` +
+      `${fmt(p.distancia_m)} m a ${p.nombre_geometria}`);
+  },
+}).addTo(mapa);
+focosListos = true;
+
+function redibujar() {
+  capaFocos.clearLayers();
+  capaFocos.addData({ type: "FeatureCollection",
+    features: DATOS.focos.features.filter(f => visibles.has(f.properties.nivel_amenaza)) });
+  document.querySelectorAll(".kpi").forEach(b => b.setAttribute("aria-pressed", visibles.has(b.dataset.nivel)));
+}
+const total = DATOS.focos.features.length;
+document.getElementById("kpis").innerHTML = NIVELES.map(n => {
+  const c = DATOS.conteo[n] || 0;
+  return `<button type="button" class="kpi" data-nivel="${n}" aria-pressed="true" style="--c:${COLOR[n]};--k:${COLOR[n]}26">` +
+    `<b>${fmt(c)}</b><span><i></i>${n} · ${(100 * c / total).toFixed(1).replace(".", ",")} %</span></button>`;
+}).join("");
+document.querySelectorAll(".kpi").forEach(b => b.onclick = () => {
+  visibles.has(b.dataset.nivel) ? visibles.delete(b.dataset.nivel) : visibles.add(b.dataset.nivel);
+  redibujar();
+});
+
+const filas = DATOS.geometrias.features.map(f => f.properties).sort((a, b) => b.focos_muy_alta - a.focos_muy_alta);
+const max = filas[0].focos_muy_alta;
+document.getElementById("tabla").innerHTML = filas.map(p =>
+  `<tr tabindex="0" data-id="${p.id}"><td>${p.nombre}<br><small>${tipo(p.tipo)}</small></td><td class="n">${p.focos_muy_alta}</td>` +
+  `<td class="barra"><div><i style="width:${(100 * p.focos_muy_alta / max).toFixed(0)}%"></i></div></td></tr>`).join("");
+document.querySelectorAll("#tabla tr").forEach(tr => {
+  tr.onclick = () => { const c = capasGeom[tr.dataset.id]; mapa.fitBounds(c.getBounds(), { paddingTopLeft: [400, 40] }); c.openTooltip(); };
+  tr.onkeydown = e => { if (e.key === "Enter") tr.onclick(); };
+});
+
+const boton = document.getElementById("tema");
+function aplicarTema() {
+  document.documentElement.dataset.tema = tema;
+  boton.textContent = tema === "oscuro" ? "Modo claro" : "Modo oscuro";
+  fondo.setUrl(esri(BASE[tema] + "_Base"));
+  rotulos.setUrl(esri(BASE[tema] + "_Reference"));
+  area.setStyle(area.options.style());  capasLimites.forEach(([capa, estilo]) => capa.setStyle({ ...estilo, color: css("--muted"), fill: false }));
+  geoms.eachLayer(c => c.setStyle(ESTILO[c.feature.properties.tipo]()));
+  redibujar();
+}
+boton.onclick = () => {
+  tema = tema === "oscuro" ? "claro" : "oscuro";
+  localStorage.setItem("tema-mapa", tema);
+  aplicarTema();
+};
+aplicarTema();
+
+mapa.on("mousemove", e => {
+  document.getElementById("coords").textContent = `Lat ${e.latlng.lat.toFixed(4)}°, Lon ${e.latlng.lng.toFixed(4)}°`;
+});
+</script>
+</body>
+</html>

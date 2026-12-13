@@ -6,7 +6,8 @@ a Bogotá con anillos de 5 y 10 km alrededor de la Plaza de Bolívar y la
 cantidad de flashes por minuto durante la hora procesada.
 
 Por defecto lee la tabla glm_flashes con las variables PGHOST, PGPORT,
-PGDATABASE, PGUSER y PGPASSWORD. Con --csv lee una exportación de la tabla.
+PGDATABASE, PGUSER y PGPASSWORD; sin ellas usa localhost, 5432, geo y geo,
+como analisis/conexion.py. Con --csv lee una exportación de la tabla.
 
 Uso:
     python etl/mapa_rayos.py --fecha 2026-10-05 --hora 20
@@ -14,6 +15,7 @@ Uso:
 """
 
 import argparse
+import os
 from pathlib import Path
 
 import geopandas as gpd
@@ -60,14 +62,26 @@ def leer_flashes(a):
     else:
         import psycopg2
 
+        # Selecciona por los archivos de la hora, el mismo criterio del ETL y de
+        # flashes_10km.sql: incluye los flashes de las 19:59:59 del primer archivo.
         sql = """
             SELECT flash_id, fecha_hora, energia_j, area_m2, calidad,
                    ST_X(geom) AS lon, ST_Y(geom) AS lat
             FROM glm_flashes
-            WHERE fecha_hora >= %s AND fecha_hora < %s
+            WHERE archivo LIKE %s
         """
-        with psycopg2.connect() as con:
-            d = pd.read_sql_query(sql, con, params=(inicio, fin))
+        patron = f"OR_GLM-L2-LCFA_G19_s{inicio:%Y%j%H}%"
+
+        # Mismos valores predeterminados que analisis/conexion.py; la contraseña
+        # se toma de PGPASSWORD.
+        conexion = dict(
+            host=os.environ.get("PGHOST", "localhost"),
+            port=int(os.environ.get("PGPORT", "5432")),
+            dbname=os.environ.get("PGDATABASE", "geo"),
+            user=os.environ.get("PGUSER", "geo"),
+        )
+        with psycopg2.connect(**conexion) as con:
+            d = pd.read_sql_query(sql, con, params=(patron,))
         d["fecha_hora"] = pd.to_datetime(d["fecha_hora"], utc=True)
 
     # Los archivos de la hora empiezan unos segundos antes de la hora en punto.

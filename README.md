@@ -43,12 +43,19 @@ Las líneas punteadas son conexiones desde el equipo local por SSH.
 
 Antes de comenzar, se necesita:
 
-- Una cuenta de AWS con permisos para crear y administrar instancias EC2.
-- AWS CLI v2 instalado y con una sesión iniciada. La instalación se describe en la [guía oficial de AWS](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+- Una cuenta de AWS con permisos para crear y administrar instancias EC2, grupos de seguridad y pares de llaves, y para leer parámetros públicos de AWS Systems Manager (`ssm:GetParameter`), que `crear_vm.sh` usa para encontrar la imagen de Ubuntu.
+- AWS CLI v2 instalado y con una sesión iniciada. La instalación se describe en la [guía oficial de AWS](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). La sesión se abre con `aws login`, que funciona con la versión 2.43.7; si una versión anterior no reconoce ese comando, se puede usar `aws configure sso` o `aws configure` con llaves de acceso.
 - Una terminal Bash. En Windows se puede utilizar Git Bash.
 - Las herramientas `ssh`, `scp` y `curl`.
-- Python 3 con las librerías de `analisis/requirements.txt`, para la Parte 3.
-- Una copia del repositorio en el equipo local.
+- Python 3.12 o superior (la Parte 3 se ejecutó con Python 3.14) con las librerías de `analisis/requirements.txt`. Se recomienda instalarlas en un entorno virtual.
+- Una copia del repositorio en el equipo local:
+
+  ```bash
+  git clone https://github.com/linaq11/Prueba-Geo-Lina-Quintero.git
+  cd Prueba-Geo-Lina-Quintero
+  python -m venv .venv
+  source .venv/Scripts/activate   # en Linux o macOS: source .venv/bin/activate
+  ```
 
 ## Dónde ejecutar los comandos
 
@@ -67,11 +74,13 @@ Los valores entre los símbolos `<` y `>` deben reemplazarse por los datos corre
 | `<ID>` | Identificador de la instancia EC2. |
 | `<IP_VIEJA>` | Dirección IP del equipo que se desea retirar del grupo de seguridad. |
 
+La guía usa los valores predeterminados de `crear_vm.sh`: la VM `prueba-geo`, la llave `~/.ssh/prueba-geo.pem` y el perfil `keraunos`. Si se cambian con las variables `NOMBRE`, `LLAVE` o `PERFIL`, se reemplazan también en los comandos.
+
 `infra/crear_vm.sh` muestra la IP y el identificador de la instancia al terminar. También se pueden consultar en cualquier momento desde el equipo local:
 
 ```bash
 aws ec2 describe-instances --profile keraunos --region us-east-1 \
-  --filters Name=tag:Name,Values=prueba-geo \
+  --filters Name=tag:Name,Values=prueba-geo Name=instance-state-name,Values=pending,running,stopping,stopped \
   --query 'Reservations[0].Instances[0].[InstanceId,PublicIpAddress,State.Name]' --output text
 ```
 
@@ -92,7 +101,7 @@ aws ec2 describe-instances --profile keraunos --region us-east-1 \
 La configuración del entorno y los análisis se realizan en cuatro etapas.
 
 1. **Creación de la máquina virtual (Parte 1).** Seguir las instrucciones de [`infra/README.md`](infra/README.md) para configurar la alerta de presupuesto, crear la máquina virtual con `infra/crear_vm.sh` y preparar el entorno con `infra/setup.sh`.
-2. **Configuración de la base de datos (Parte 2).** Una vez dentro de la máquina virtual, seguir las instrucciones de la siguiente sección.
+2. **Configuración de la base de datos (Parte 2).** Desde el equipo local, seguir las instrucciones de la siguiente sección: primero se copian los archivos a la máquina virtual y después se inician los servicios dentro de ella.
 3. **Análisis de amenaza (Parte 3).** Seguir la sección [Parte 3](#parte-3-análisis-de-amenaza-por-distancia).
 4. **ETL de descargas eléctricas (Parte 4).** Seguir la sección [Parte 4](#parte-4-etl-de-descargas-eléctricas-glm).
 
@@ -112,13 +121,14 @@ La base de datos usaba al principio la imagen `postgis/postgis:17-3.5`. Para la 
 
 ### 1. Puesta en marcha
 
-Primero se copian a la máquina virtual los archivos de la Parte 2. Desde la carpeta principal del repositorio en el **equipo local**, ejecutar:
+Primero se copian a la máquina virtual, de una sola vez, los archivos que usan las Partes 2, 3 y 4 (alrededor de 1 MB). Desde la carpeta principal del repositorio en el **equipo local**, ejecutar:
 
 ```bash
-ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "mkdir -p ~/prueba-geo"
+ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "mkdir -p ~/prueba-geo/analisis"
 scp -i ~/.ssh/prueba-geo.pem -r \
-  docker-compose.yml .env.example sql pgadmin \
+  docker-compose.yml .env.example .dockerignore sql pgadmin etl infra \
   ubuntu@<IP>:~/prueba-geo/
+scp -i ~/.ssh/prueba-geo.pem analisis/amenaza_postgis.sql ubuntu@<IP>:~/prueba-geo/analisis/
 ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP>
 ```
 
@@ -209,10 +219,10 @@ Una vez establecida la conexión:
 3. Seleccionar el servidor **prueba-geo**, que ya se encuentra configurado.
 4. Ingresar la contraseña de PostgreSQL definida en `POSTGRES_PASSWORD`.
 
-Para consultar las contraseñas desde otra terminal del equipo local, ejecutar:
+Para consultar el correo y las contraseñas desde otra terminal del equipo local, ejecutar:
 
 ```bash
-ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "grep PASSWORD ~/prueba-geo/.env"
+ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "grep -E 'PASSWORD|EMAIL' ~/prueba-geo/.env"
 ```
 
 **Nota:** el archivo `pgadmin/servers.json` utiliza `geo` como nombre de usuario y de base de datos, de acuerdo con la plantilla `.env.example`. Si se modifican estos valores en `.env`, también deben actualizarse en `pgadmin/servers.json`.
@@ -385,21 +395,14 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 
    Cada ejecución de `cargar_postgis.py` reemplaza los datos de ambas tablas en una sola transacción: si la carga falla, se conservan los datos anteriores. Las columnas de resultados de `focos_calor` quedan vacías hasta ejecutar de nuevo `amenaza_postgis.sql` (paso 4).
 
-4. **Clasificar con SQL en PostGIS.** Desde el equipo local se copian los scripts a la VM:
-
-   ```bash
-   ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "mkdir -p ~/prueba-geo/analisis"
-   scp -i ~/.ssh/prueba-geo.pem sql/02_srid_9377.sql ubuntu@<IP>:~/prueba-geo/sql/
-   scp -i ~/.ssh/prueba-geo.pem analisis/amenaza_postgis.sql ubuntu@<IP>:~/prueba-geo/analisis/
-   ```
-
-   Y en la **VM** se ejecutan:
+4. **Clasificar con SQL en PostGIS** (**VM**). El script ya se copió en la Parte 2, y el sistema de referencia EPSG:9377 lo registró `sql/02_srid_9377.sql` al iniciar la base por primera vez:
 
    ```bash
    cd ~/prueba-geo
-   docker compose exec -T db psql -U geo -d geo < sql/02_srid_9377.sql
    docker compose exec -T db psql -U geo -d geo < analisis/amenaza_postgis.sql
    ```
+
+   Si la base se creó con una versión anterior de `sql/`, antes se ejecuta `docker compose exec -T db psql -U geo -d geo < sql/02_srid_9377.sql`, que no repite el registro si ya existe.
 
 5. **Comparar y generar los resultados** (equipo local, con el túnel abierto y `PGPASSWORD` definida):
 
@@ -407,7 +410,7 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
    python analisis/resultados.py
    ```
 
-6. **Generar los mapas** (equipo local; no necesita el túnel, lee los GeoPackage):
+6. **Generar los mapas** (equipo local; no necesita el túnel, lee los GeoPackage, pero sí conexión a internet para descargar el mapa base de Esri):
 
    ```bash
    python analisis/mapa_amenaza.py
@@ -554,17 +557,9 @@ Al final no hubo registros repetidos y, en cada hora, el número de registros de
 
 ### Ejecución
 
-Desde la carpeta principal del repositorio en el **equipo local**, se copian los archivos de la Parte 4 a la máquina virtual:
+Los archivos de la Parte 4 (`etl/`, `infra/cron_glm.sh` y `sql/03_glm.sql`) ya se copiaron a la máquina virtual en la Parte 2.
 
-```bash
-ssh -i ~/.ssh/prueba-geo.pem ubuntu@<IP> "mkdir -p ~/prueba-geo/etl ~/prueba-geo/infra"
-scp -i ~/.ssh/prueba-geo.pem docker-compose.yml .dockerignore ubuntu@<IP>:~/prueba-geo/
-scp -i ~/.ssh/prueba-geo.pem sql/03_glm.sql ubuntu@<IP>:~/prueba-geo/sql/
-scp -i ~/.ssh/prueba-geo.pem etl/glm_etl.py etl/requirements.txt etl/Dockerfile etl/flashes_10km.sql ubuntu@<IP>:~/prueba-geo/etl/
-scp -i ~/.ssh/prueba-geo.pem infra/cron_glm.sh ubuntu@<IP>:~/prueba-geo/infra/
-```
-
-En la **VM**, si el archivo `.env` se creó antes de la Parte 4, se le agrega el área de consulta. Después se construye la imagen y se procesa una hora:
+En la **VM**, si el archivo `.env` se creó con una plantilla anterior a la Parte 4, se le agrega el área de consulta. Después se construye la imagen y se procesa una hora:
 
 ```bash
 cd ~/prueba-geo
@@ -597,22 +592,17 @@ Otros datos de la tabla después de las dos corridas:
 
 El script `infra/cron_glm.sh` ejecuta el ETL con `--pendientes 24 --borrar`: procesa las horas de las últimas 24 que no están registradas o que quedaron incompletas y tienen archivos nuevos en el bucket, y elimina los NetCDF al terminar, porque cada hora ocupa unos 70 MB. Se programa en el minuto 10 de cada hora para dejar un margen a la publicación de los archivos. Por ejemplo, la ejecución de las 22:10 UTC procesa la hora de 21:00 a 22:00 UTC y cualquier hora pendiente desde las 22:00 UTC del día anterior.
 
-En la **VM**, se abre el editor de tareas programadas:
+En la **VM**, se agrega la tarea a la tabla de cron sin abrir un editor y se comprueba que quedó registrada:
 
 ```bash
-crontab -e
-```
-
-Se agrega la siguiente línea y se guardan los cambios:
-
-```text
-10 * * * * bash /home/ubuntu/prueba-geo/infra/cron_glm.sh >> /home/ubuntu/glm_cron.log 2>&1
-```
-
-Para comprobar que la tarea quedó registrada y revisar las últimas ejecuciones:
-
-```bash
+(crontab -l 2>/dev/null; echo '10 * * * * bash /home/ubuntu/prueba-geo/infra/cron_glm.sh >> /home/ubuntu/glm_cron.log 2>&1') | crontab -
 crontab -l
+```
+
+El archivo `~/glm_cron.log` aparece después de la primera ejecución, en el siguiente minuto 10. Para no esperarla, se puede ejecutar la tarea una vez a mano; procesa hasta 24 horas, en unos 3 minutos:
+
+```bash
+bash ~/prueba-geo/infra/cron_glm.sh >> ~/glm_cron.log 2>&1
 tail -n 20 ~/glm_cron.log
 ```
 
@@ -672,14 +662,26 @@ El script `etl/mapa_rayos.py` genera `etl/mapa_rayos.png`, un mapa con tres pane
 | Acercamiento a Bogotá | Descargas alrededor de la Plaza de Bolívar, con anillos de 5 y 10 km y su conteo. Las distancias se calculan en EPSG:9377. |
 | Descargas por minuto | Conteo por minuto en toda el área de consulta y a 10 km de la Plaza de Bolívar. Solo cuenta las descargas dentro de la hora, sin las 8 de las 19:59:59. |
 
-Se ejecuta en el **equipo local**, con las dependencias de la Parte 3, el túnel abierto y `PGPASSWORD` definida, como en los pasos 2 y 3 de la Parte 3:
+Se ejecuta en el **equipo local**, con las dependencias de la Parte 3, el túnel abierto y `PGPASSWORD` definida, como en los pasos 2 y 3 de la Parte 3. Igual que `analisis/conexion.py`, el script usa `localhost`, `5432`, `geo` y `geo` si no se definen `PGHOST`, `PGPORT`, `PGDATABASE` y `PGUSER`. Selecciona las descargas por los archivos de la hora, el mismo criterio del ETL:
 
 ```bash
 pip install -r analisis/requirements.txt
 python etl/mapa_rayos.py --fecha 2026-10-05 --hora 20
 ```
 
-El script también acepta una exportación de `glm_flashes` en CSV con `--csv`, sin conexión a la base. El mapa incluido se generó así, a partir de la exportación de la tabla después de las dos corridas. Al terminar, informa los conteos que muestra:
+El script también acepta una exportación de `glm_flashes` en CSV con `--csv`, sin conexión a la base. El mapa incluido se generó así, a partir de la exportación de la tabla después de las dos corridas. La exportación se genera en la **VM** y se copia al equipo local:
+
+```bash
+cd ~/prueba-geo
+docker compose exec -T db psql -U geo -d geo -c "\copy (SELECT flash_id, fecha_hora, energia_j, area_m2, calidad, ST_X(geom) AS lon, ST_Y(geom) AS lat FROM glm_flashes WHERE archivo LIKE 'OR_GLM-L2-LCFA_G19_s202627820%') TO STDOUT CSV HEADER" > ~/glm.csv
+```
+
+```bash
+scp -i ~/.ssh/prueba-geo.pem ubuntu@<IP>:~/glm.csv .
+python etl/mapa_rayos.py --fecha 2026-10-05 --hora 20 --csv glm.csv
+```
+
+El patrón `s202627820` corresponde al año 2026, el día 278 del año (5 de octubre) y la hora 20 UTC. Al terminar, el script informa los conteos que muestra:
 
 | Resultado | Valor |
 | --- | --- |
@@ -706,8 +708,11 @@ El límite de Bogotá viene del IGAC porque el de Natural Earth está generaliza
 | Síntoma | Causa probable | Solución |
 | --- | --- | --- |
 | SSH responde `UNPROTECTED PRIVATE KEY FILE` o `Permission denied (publickey)` | Otros usuarios pueden leer la llave, o se usa una llave distinta | Restringir la llave con `chmod 400 ~/.ssh/prueba-geo.pem` (en Windows lo hace `crear_vm.sh` con `icacls`) y comprobar la ruta en `-i`. |
+| `scp` o `ssh` responde `Connection refused` justo después de crear la VM | La máquina virtual todavía está arrancando | Esperar un minuto y repetir el comando. |
 | SSH se queda esperando hasta agotar el tiempo | Cambió la IP del equipo local, o la VM se reinició con otra IP pública | Ejecutar de nuevo `infra/crear_vm.sh`, que autoriza la IP actual y muestra la IP de la VM. |
 | `permission denied` al usar `docker` sin `sudo` | La sesión SSH se abrió antes de agregar el usuario al grupo `docker` | Cerrar la sesión SSH y volver a conectarse. |
 | `bind: Address already in use` al abrir un túnel | El puerto local ya está ocupado, por otro túnel o por un PostgreSQL local | Cerrar el otro túnel, o usar otro puerto local (por ejemplo `-L 15432:127.0.0.1:5432`) y definir `export PGPORT=15432`. |
-| `mapa_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` en la terminal con la carpeta `proj_data` del paquete `rasterio` instalado. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
+| `pip install` falla con `No matching distribution found` | La versión de Python es anterior a 3.12 | Instalar Python 3.12 o superior y crear de nuevo el entorno virtual. |
+| `password authentication failed` en `resultados.py` o `mapa_rayos.py` | Falta `PGPASSWORD`, el túnel está cerrado o `PGUSER` apunta a otro usuario | Abrir el túnel al puerto 5432 y definir `PGPASSWORD` como en el paso 3 de la Parte 3. |
+| `mapa_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` con la carpeta `proj_data` del paquete `rasterio` instalado: `export PROJ_DATA="$(python -c 'import os, rasterio; print(os.path.join(os.path.dirname(rasterio.__file__), "proj_data"))')"`. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
 | Un cambio en `sql/` no se refleja en la base de datos | Los scripts de `sql/` solo se ejecutan cuando el volumen está vacío | Ejecutar el script a mano con `docker compose exec -T db psql -U geo -d geo < sql/<archivo>.sql`. |

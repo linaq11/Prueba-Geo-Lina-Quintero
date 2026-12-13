@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Crea la infraestructura de la Parte 1 con el AWS CLI v2:
-#   llave SSH, grupo de seguridad (solo SSH desde la IP de quien lo corre) e instancia EC2.
-# Se puede volver a correr: reutiliza lo que ya exista con el mismo nombre.
+# Crea y configura una máquina virtual en AWS para la Parte 1 de la prueba.
+# Genera la llave SSH, configura el acceso desde la IP del equipo local
+# y crea la instancia EC2. Si los recursos ya existen, los reutiliza.
 #
-# Requisito: un perfil del AWS CLI con sesión iniciada (aws login --profile <perfil>).
-# Uso:       PERFIL=keraunos bash infra/crear_vm.sh
-# Funciona en Linux, macOS y Git Bash de Windows.
+# Requisito: AWS CLI v2 con una sesión iniciada.
+# Uso: PERFIL=keraunos bash infra/crear_vm.sh
+# Compatible con Linux, macOS y Git Bash en Windows.
 
 set -euo pipefail
-export MSYS_NO_PATHCONV=1   # Git Bash: no convertir argumentos tipo /aws/... en rutas de Windows
 
+# Evita que Git Bash interprete las rutas de AWS como rutas de Windows.
+export MSYS_NO_PATHCONV=1
+
+# Configuración predeterminada de la máquina virtual.
 AWS="${AWS:-aws}"
 PERFIL="${PERFIL:-keraunos}"
 REGION="${REGION:-us-east-1}"
@@ -18,35 +21,41 @@ TIPO="${TIPO:-t3.small}"
 DISCO_GB="${DISCO_GB:-20}"
 LLAVE="${LLAVE:-$HOME/.ssh/${NOMBRE}.pem}"
 
-# El AWS CLI de Windows termina las líneas en CRLF; se quita el \r para no ensuciar los IDs.
+# Ejecuta los comandos de AWS con el perfil y la región seleccionados.
+# Elimina los caracteres de retorno de carro que añade Windows.
 aws_() { "$AWS" --profile "$PERFIL" --region "$REGION" "$@" | tr -d '\r'; }
 
+# Obtiene la IP pública del equipo para restringir el acceso remoto.
 MI_IP="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')"
-echo "IP pública de este equipo: ${MI_IP}"
+echo "IP pública del equipo: ${MI_IP}"
 
-echo "== Imagen: Ubuntu 24.04 LTS vigente, publicada por Canonical en SSM"
+# Consulta la imagen oficial más reciente de Ubuntu 24.04 LTS.
+echo "== Selección del sistema operativo"
 AMI="$(aws_ ssm get-parameter \
   --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
   --query Parameter.Value --output text)"
-echo "AMI: ${AMI}"
+echo "Identificador de la imagen de Ubuntu: ${AMI}"
 
-echo "== Llave SSH"
+# Crea la llave de acceso SSH o reutiliza la existente.
+echo "== Configuración de la llave SSH"
 if aws_ ec2 describe-key-pairs --key-names "$NOMBRE" >/dev/null 2>&1; then
-  [ -f "$LLAVE" ] || { echo "La llave '$NOMBRE' existe en AWS pero falta el archivo $LLAVE" >&2; exit 1; }
-  echo "Ya existe; se usa $LLAVE"
+  [ -f "$LLAVE" ] || { echo "La llave '$NOMBRE' existe en AWS, pero falta el archivo local $LLAVE" >&2; exit 1; }
+  echo "Se utilizará la llave existente: $LLAVE"
 else
   mkdir -p "$(dirname "$LLAVE")"
   aws_ ec2 create-key-pair --key-name "$NOMBRE" --key-type ed25519 \
     --query KeyMaterial --output text > "$LLAVE"
   chmod 400 "$LLAVE"
   if command -v icacls >/dev/null 2>&1; then
-    # Windows: OpenSSH rechaza la llave si otros usuarios pueden leerla.
+    # En Windows, restringe la lectura de la llave al usuario actual.
     icacls "$(cygpath -w "$LLAVE")" /inheritance:r /grant:r "${USERNAME}:R" >/dev/null
   fi
-  echo "Creada en $LLAVE"
+  echo "Llave creada y guardada en $LLAVE"
 fi
 
-echo "== Grupo de seguridad"
+# Busca el grupo de seguridad en la red predeterminada de AWS.
+# Si no existe, crea uno para la máquina virtual.
+echo "== Configuración del grupo de seguridad"
 VPC="$(aws_ ec2 describe-vpcs --filters Name=is-default,Values=true --query 'Vpcs[0].VpcId' --output text)"
 SG="$(aws_ ec2 describe-security-groups \
   --filters Name=group-name,Values="${NOMBRE}-sg" Name=vpc-id,Values="$VPC" \
@@ -56,20 +65,33 @@ if [ "$SG" = "None" ]; then
     --description "Prueba geo: solo SSH desde una IP" --vpc-id "$VPC" \
     --query GroupId --output text)"
 fi
-# Solo el puerto 22 y solo desde esta IP. No se abren 5432 ni puertos web:
-# pgAdmin y cualquier servicio web se usan por túnel SSH.
-aws_ ec2 authorize-security-group-ingress --group-id "$SG" \
-  --ip-permissions "IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=${MI_IP}/32,Description=SSH-admin}]" \
-  >/dev/null 2>&1 || echo "La regla SSH para ${MI_IP} ya existía"
-echo "Grupo: ${SG}"
 
-echo "== Instancia"
+# Autoriza la conexión SSH por el puerto 22 desde la IP del equipo local.
+# PostgreSQL y los servicios web se consultan mediante un túnel SSH,
+# sin abrir sus puertos al acceso público.
+# Solo se ignora el error de regla duplicada; cualquier otro detiene el script.
+if ! ERROR="$(aws_ ec2 authorize-security-group-ingress --group-id "$SG" \
+  --ip-permissions "IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=${MI_IP}/32,Description=SSH-admin}]" \
+  2>&1 >/dev/null)"; then
+  if [[ "$ERROR" == *InvalidPermission.Duplicate* ]]; then
+    echo "La regla de acceso SSH para ${MI_IP} ya existe"
+  else
+    echo "$ERROR" >&2
+    exit 1
+  fi
+fi
+echo "Grupo de seguridad: ${SG}"
+
+# Comprueba si ya existe una máquina virtual con el mismo nombre.
+echo "== Configuración de la máquina virtual"
 ID="$(aws_ ec2 describe-instances \
   --filters Name=tag:Name,Values="$NOMBRE" Name=instance-state-name,Values=pending,running,stopping,stopped \
   --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+
 if [ "$ID" = "None" ]; then
-  # CpuCredits=standard: si se agotan los créditos de CPU, la máquina se pone lenta en vez de cobrar extra.
-  # HttpTokens=required: obliga a IMDSv2 para el servicio de metadatos.
+  # El modo standard limita el rendimiento al agotar los créditos de CPU
+  # para evitar cargos adicionales por su consumo.
+  # IMDSv2 exige un token para consultar los metadatos de la instancia.
   ID="$(aws_ ec2 run-instances \
     --image-id "$AMI" --instance-type "$TIPO" --key-name "$NOMBRE" \
     --security-group-ids "$SG" \
@@ -79,15 +101,29 @@ if [ "$ID" = "None" ]; then
     --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${NOMBRE}}]" \
                          "ResourceType=volume,Tags=[{Key=Name,Value=${NOMBRE}}]" \
     --query 'Instances[0].InstanceId' --output text)"
-  echo "Lanzada: ${ID}"
+  echo "Instancia creada: ${ID}"
 else
-  echo "Ya existe: ${ID}"
-  aws_ ec2 start-instances --instance-ids "$ID" >/dev/null
+  # Reutiliza la instancia según su estado: si se está deteniendo, espera
+  # a que termine; si está detenida, la inicia; si ya está encendida, no hace nada.
+  ESTADO="$(aws_ ec2 describe-instances --instance-ids "$ID" \
+    --query 'Reservations[0].Instances[0].State.Name' --output text)"
+  echo "Se utilizará la instancia existente: ${ID} (estado: ${ESTADO})"
+  if [ "$ESTADO" = "stopping" ]; then
+    aws_ ec2 wait instance-stopped --instance-ids "$ID"
+    ESTADO="stopped"
+  fi
+  if [ "$ESTADO" = "stopped" ]; then
+    aws_ ec2 start-instances --instance-ids "$ID" >/dev/null
+  fi
 fi
+
+# Espera a que la máquina virtual esté en ejecución y obtiene su IP pública.
 aws_ ec2 wait instance-running --instance-ids "$ID"
 IP="$(aws_ ec2 describe-instances --instance-ids "$ID" \
   --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)"
 
+# Muestra los datos necesarios para establecer la conexión remota.
 echo
-echo "Instancia ${ID} encendida en ${IP}"
-echo "Conexión:  ssh -i \"${LLAVE}\" ubuntu@${IP}"
+echo "Instancia en ejecución: ${ID}"
+echo "Dirección IP pública: ${IP}"
+echo "Comando de conexión: ssh -i \"${LLAVE}\" ubuntu@${IP}"

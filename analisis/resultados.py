@@ -1,8 +1,9 @@
 """Compara los resultados de GeoPandas y PostGIS y genera los productos de la Parte 3.
 
 Para cada foco de calor, compara el nivel de amenaza, la geometría más cercana
-y la distancia obtenida con ambos métodos. La tabla resumen y los mapas
-se elaboran a partir de los resultados de PostGIS.
+y la distancia obtenida con ambos métodos. La tabla resumen y el mapa
+interactivo se elaboran a partir de los resultados de PostGIS. El mapa
+estático se genera aparte con mapa_amenaza.py.
 
 Antes de ejecutar este script, se deben completar los análisis con
 amenaza_geopandas.py y amenaza_postgis.sql, abrir el túnel SSH hacia
@@ -13,7 +14,6 @@ El script genera los siguientes archivos en la carpeta analisis/:
 - comparacion_conteos.csv: número de focos por nivel de amenaza y método.
 - resumen_amenaza.csv: número de focos por geometría más cercana y nivel de amenaza.
 - resultados.gpkg: geometrías de referencia y focos clasificados en PostGIS.
-- mapa_amenaza.png: mapa estático de los resultados.
 - mapa_amenaza.html: mapa interactivo generado a partir de plantilla_mapa.html.
 
 Uso: python analisis/resultados.py
@@ -23,43 +23,17 @@ import json
 from pathlib import Path
 
 import geopandas as gpd
-import matplotlib
 import pandas as pd
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
+from shapely.geometry import box
 
 from conexion import motor
 
 CARPETA = Path(__file__).resolve().parent
 NIVELES = ["Muy alta", "Alta", "Media", "Baja"]
 
-# Colores utilizados para representar los niveles de amenaza.
-COLOR_NIVEL = {
-    "Muy alta": "#f43f5e",
-    "Alta": "#fb923c",
-    "Media": "#facc15",
-    "Baja": "#94a3b8"
-}
-
-FONDO, PANEL, LINEA, TEXTO, TENUE = (
-    "#09090b", "#111114", "#2a2a2e", "#f4f4f5", "#a1a1aa"
-)
-
-# Simbología de las geometrías de referencia.
-ESTILO_GEOM = {
-    "área protegida": dict(
-        facecolor="#4ade80", edgecolor="#4ade80",
-        alpha=0.28, linewidth=1.0
-    ),
-    "río": dict(color="#38bdf8", linewidth=1.8),
-    "vía": dict(color="#e4e4e7", linewidth=1.5, alpha=0.9),
-    "red eléctrica": dict(
-        color="#c084fc", linewidth=1.5, linestyle="--"
-    ),
-}
+# Distancias en metros que separan los niveles, usadas para dibujar
+# las franjas de amenaza en el mapa interactivo.
+FRANJAS_M = {"Muy alta": (0, 500), "Alta": (500, 2000), "Media": (2000, 5000)}
 
 
 def comparar(focos_sql):
@@ -153,179 +127,6 @@ def resumen(focos, geometrias):
     print(tabla.to_string())
 
 
-def punto_etiqueta(id_geom, g):
-    """Determina dónde ubicar el identificador de cada geometría en el mapa."""
-
-    # En los polígonos, selecciona un punto interior.
-    if "Polygon" in g.geom_type:
-        return g.representative_point()
-
-    # En las líneas y multilíneas, selecciona el tramo más largo
-    # y alterna la posición de las etiquetas para reducir superposiciones.
-    parte = max(getattr(g, "geoms", [g]), key=lambda x: x.length)
-
-    return parte.interpolate(
-        0.08 if id_geom % 2 else 0.7,
-        normalized=True
-    )
-
-
-def mapa(focos, geometrias, area):
-    """Genera el mapa estático con los identificadores de la tabla resumen."""
-
-    # Configuración general del mapa.
-    plt.rcParams.update({
-        "text.color": TEXTO,
-        "axes.labelcolor": TENUE,
-        "xtick.color": TENUE,
-        "ytick.color": TENUE,
-        "font.size": 10
-    })
-
-    fig, ax = plt.subplots(figsize=(10, 8.5), facecolor=FONDO)
-    ax.set_facecolor(PANEL)
-
-    for borde in ax.spines.values():
-        borde.set_color(LINEA)
-
-    # Dibuja el límite del área de estudio.
-    area.boundary.plot(
-        ax=ax,
-        color=TENUE,
-        linewidth=0.8,
-        linestyle=(0, (2, 3))
-    )
-
-    # Representa las geometrías de referencia según su tipo.
-    for tipo, sub in geometrias.groupby("tipo"):
-        sub.plot(ax=ax, **ESTILO_GEOM[tipo])
-
-    # Identifica cada geometría con el número correspondiente
-    # en la tabla resumen.
-    for id_geom, g in zip(geometrias["id"], geometrias.geometry):
-        p = punto_etiqueta(id_geom, g)
-
-        ax.annotate(
-            str(id_geom),
-            (p.x, p.y),
-            fontsize=8,
-            fontweight="bold",
-            ha="center",
-            va="center",
-            color=FONDO,
-            bbox=dict(boxstyle="circle,pad=0.25", fc=TEXTO, ec="none")
-        )
-
-    # Dibuja los focos en orden ascendente de amenaza para que los
-    # de mayor categoría queden en primer plano.
-    for nivel in reversed(NIVELES):
-        focos[focos["nivel_amenaza"] == nivel].plot(
-            ax=ax,
-            color=COLOR_NIVEL[nivel],
-            markersize=10,
-            edgecolor=FONDO,
-            linewidth=0.3
-        )
-
-    # Título, extensión del mapa y coordenadas geográficas.
-    ax.set_title(
-        "Nivel de amenaza de los focos de calor según la distancia a la geometría más cercana\n"
-        "Orinoquía (Meta y Casanare), área de 1° × 1°",
-        fontsize=11.5,
-        color=TEXTO,
-        fontweight="bold",
-        loc="left",
-        pad=12
-    )
-
-    ax.set_xlabel("Longitud (°)")
-    ax.set_ylabel("Latitud (°)")
-    ax.set_xlim(-72.52, -71.48)
-    ax.set_ylim(3.98, 5.02)
-    ax.set_aspect("equal")
-    ax.grid(color=LINEA, linewidth=0.6, linestyle=":")
-
-    # La leyenda incluye el número y porcentaje de focos
-    # correspondientes a cada nivel de amenaza.
-    conteo = focos["nivel_amenaza"].value_counts()
-    total = len(focos)
-
-    leyenda = [
-        Line2D(
-            [], [],
-            marker="o",
-            linestyle="",
-            markersize=7,
-            markerfacecolor=COLOR_NIVEL[n],
-            markeredgecolor=FONDO,
-            label=(
-                f"{n}   {conteo.get(n, 0)} "
-                f"({100 * conteo.get(n, 0) / total:.1f} %)"
-            ).replace(".", ",")
-        )
-        for n in NIVELES
-    ]
-
-    leyenda += [
-        Patch(
-            facecolor="#4ade80",
-            edgecolor="#4ade80",
-            alpha=0.5,
-            label="Área protegida"
-        ),
-        Line2D([], [], color="#38bdf8", linewidth=1.8, label="Río"),
-        Line2D([], [], color="#e4e4e7", linewidth=1.5, label="Vía"),
-        Line2D(
-            [], [],
-            color="#c084fc",
-            linewidth=1.5,
-            linestyle="--",
-            label="Línea de transmisión eléctrica"
-        ),
-    ]
-
-    ley = ax.legend(
-        handles=leyenda,
-        title="Nivel de amenaza (focos)\ny geometrías de referencia",
-        loc="upper left",
-        bbox_to_anchor=(1.02, 1),
-        frameon=False,
-        fontsize=9,
-        title_fontsize=9,
-        labelcolor=TEXTO
-    )
-
-    ley.get_title().set_color(TENUE)
-
-    # Fuentes de información y sistemas de referencia utilizados.
-    fig.text(
-        0.01, 0.012,
-        "Geometrías de referencia © colaboradores de OpenStreetMap (ODbL), elegidas al azar. "
-        "Focos de calor simulados con analisis/generar_datos.py (semilla 2026). "
-        "Distancias calculadas en PostGIS, en EPSG:9377 "
-        "(MAGNA-SIRGAS 2018 / Origen Nacional). "
-        "Coordenadas geográficas en WGS 84 (EPSG:4326). "
-        "Los números corresponden a los identificadores de la tabla resumen.",
-        fontsize=7.5,
-        color=TENUE,
-        wrap=True
-    )
-
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
-
-    # bbox_inches="tight" amplía la imagen para que la leyenda no quede cortada.
-    fig.savefig(
-        CARPETA / "mapa_amenaza.png",
-        dpi=200,
-        facecolor=FONDO,
-        bbox_inches="tight"
-    )
-
-    plt.close(fig)
-
-    print(f"Mapa guardado en {CARPETA / 'mapa_amenaza.png'}")
-
-
 def geojson(gdf):
     """Convierte las geometrías y sus atributos al formato GeoJSON."""
 
@@ -392,6 +193,12 @@ def contexto(area):
 
             g.loc[pequenos, ["rot_lat", "rot_lon"]] = None
 
+        # contexto.py recorta las capas a un rectángulo. Se envían solo las
+        # líneas de límite reales, sin el borde de ese recorte, que en el mapa
+        # se vería como un segundo recuadro alrededor del área de estudio.
+        borde = box(*g.total_bounds).exterior.buffer(1e-6)
+        g = g.set_geometry(g.boundary.difference(borde))
+
         # Ajusta la precisión de las coordenadas para el mapa interactivo.
         datos[capa] = geojson(
             g[["nombre", "rot_lat", "rot_lon", "geometry"]].set_geometry(
@@ -406,6 +213,31 @@ def contexto(area):
         )
 
     return datos
+
+
+def franjas(geometrias, area):
+    """Calcula las franjas de distancia de cada nivel en EPSG:9377.
+
+    Cada franja es el anillo entre dos distancias a la geometría de
+    referencia más cercana, recortado al área de estudio. La simplificación
+    de 15 m solo afecta al dibujo, no a la clasificación.
+    """
+
+    g = geometrias.to_crs(9377).union_all()
+    a = area.to_crs(9377).union_all()
+    filas = []
+
+    for nivel, (d0, d1) in FRANJAS_M.items():
+        anillo = g.buffer(d1)
+        if d0:
+            anillo = anillo.difference(g.buffer(d0))
+        filas.append({
+            "nivel": nivel,
+            "geometry": anillo.intersection(a).simplify(15)
+        })
+
+    f = gpd.GeoDataFrame(filas, crs=9377).to_crs(4326)
+    return f.set_geometry(f.geometry.set_precision(1e-5))
 
 
 def mapa_html(focos, geometrias, area):
@@ -441,6 +273,7 @@ def mapa_html(focos, geometrias, area):
     # Reúne las capas y los conteos que se mostrarán en el mapa.
     datos = {
         "area": geojson(area),
+        "franjas": geojson(franjas(geometrias, area)),
         "geometrias": geojson(
             g.set_geometry(g.geometry.set_precision(1e-6))
         ),
@@ -516,7 +349,7 @@ def main():
 
     print(f"GeoPackage guardado en {salida}")
 
-    # Genera la tabla resumen y los mapas de resultados.
+    # Genera la tabla resumen y el mapa interactivo.
     resumen(focos, geometrias)
 
     area = gpd.read_file(
@@ -524,7 +357,6 @@ def main():
         layer="area_estudio"
     )
 
-    mapa(focos, geometrias, area)
     mapa_html(focos, geometrias, area)
 
 

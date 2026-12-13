@@ -19,6 +19,7 @@
     --tenue: #93a1af;
     --cifra: #fbc36a;
   }
+  :root[data-tema="azul"] { --cifra: #67e8f9; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto);
     font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -42,15 +43,17 @@
   .marcas span:first-child { transform: none; }
   .marcas span:last-child { transform: translateX(-100%); }
   .nota { margin: 8px 0 12px; color: var(--tenue); font-size: 12px; }
+  .cabeza { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
   .vistas { display: flex; gap: 6px; }
-  .vistas button {
+  .vistas button, #paleta {
     flex: 1; padding: 6px 8px; font: inherit; font-size: 12px; color: var(--texto);
     background: rgba(148, 163, 184, 0.10); border: 1px solid var(--borde); border-radius: 6px;
     cursor: pointer;
   }
-  .vistas button[aria-pressed="true"] { background: rgba(251, 195, 106, 0.16);
-    border-color: rgba(251, 195, 106, 0.55); }
-  .vistas button:focus-visible { outline: 2px solid var(--cifra); outline-offset: 2px; }
+  #paleta { flex: none; padding: 3px 9px; }
+  .vistas button[aria-pressed="true"] { background: color-mix(in srgb, var(--cifra) 16%, transparent);
+    border-color: color-mix(in srgb, var(--cifra) 55%, transparent); }
+  .vistas button:focus-visible, #paleta:focus-visible { outline: 2px solid var(--cifra); outline-offset: 2px; }
   .fuente { margin: 12px 0 0; color: var(--tenue); font-size: 11px; }
   .maplibregl-ctrl-attrib { background: rgba(13, 19, 26, 0.7) !important; color: var(--tenue); }
   .maplibregl-ctrl-attrib a { color: var(--tenue) !important; }
@@ -64,7 +67,10 @@
 <div id="mapa" role="img" aria-label="Mapa en 3D de las descargas eléctricas agrupadas en hexágonos"></div>
 
 <section class="panel" aria-label="Leyenda">
-  <h1>Descargas eléctricas GLM</h1>
+  <div class="cabeza">
+    <h1>Descargas eléctricas GLM</h1>
+    <button type="button" id="paleta" aria-label="Cambiar entre la rampa cálida y la azul">Paleta</button>
+  </div>
   <p class="cuando" id="cuando"></p>
   <div class="cifras">
     <div><b id="total"></b><span>descargas en la hora</span></div>
@@ -83,9 +89,17 @@
 <script>
 const DATOS = /*DATOS*/null;
 
-// Rampa secuencial de violeta oscuro a amarillo claro, legible sobre fondo oscuro.
-const RAMPA = [[84, 52, 168], [124, 50, 164], [176, 50, 126], [224, 88, 88],
-               [246, 146, 60], [252, 206, 104], [255, 243, 196]];
+// Dos rampas secuenciales, legibles sobre fondo oscuro: de violeta a amarillo claro (por defecto)
+// y de azul a celeste casi blanco. El botón Paleta alterna entre ellas y se guarda la elección.
+const RAMPAS = {
+  calida: [[84, 52, 168], [124, 50, 164], [176, 50, 126], [224, 88, 88],
+           [246, 146, 60], [252, 206, 104], [255, 243, 196]],
+  azul: [[40, 62, 150], [37, 99, 235], [14, 165, 233], [34, 211, 238],
+         [103, 232, 249], [186, 242, 252], [240, 253, 255]],
+};
+let paleta = localStorage.getItem("paleta-rayos") === "azul" ? "azul" : "calida";
+let RAMPA = RAMPAS[paleta];
+document.documentElement.dataset.tema = paleta;
 const raiz = n => Math.sqrt(n) / Math.sqrt(DATOS.maximo);
 
 function color(n) {
@@ -104,8 +118,9 @@ document.getElementById("nota").textContent =
   `hasta sus vértices en EPSG:9377. Cuantas más descargas eléctricas se registran, mayor es la ` +
   `altura y más intenso el color. Ambas representaciones utilizan una escala de raíz cuadrada.`;
 
-document.getElementById("rampa").style.background =
+const pintarRampa = () => document.getElementById("rampa").style.background =
   `linear-gradient(90deg, ${RAMPA.map(c => `rgb(${c})`).join(", ")})`;
+pintarRampa();
 const marcas = [1, 25, 100, 300].filter(n => n < DATOS.maximo * 0.85).concat(DATOS.maximo);
 document.getElementById("marcas").innerHTML = marcas
   .map(n => `<span style="left:${(raiz(n) * 100).toFixed(1)}%">${fmt.format(n)}</span>`)
@@ -150,7 +165,7 @@ mapa.on("load", () => {
   }, agua && agua.id);
 });
 
-const capas = [
+const hexagonos = () => [
   new deck.ColumnLayer({
     id: "hexagonos",
     data: DATOS.celdas,
@@ -163,6 +178,7 @@ const capas = [
     getPosition: d => [d[0], d[1]],
     getElevation: d => Math.sqrt(d[2]),
     getFillColor: d => color(d[2]),
+    updateTriggers: { getFillColor: paleta },
     material: { ambient: 0.5, diffuse: 0.6, shininess: 28, specularColor: [60, 60, 60] },
     pickable: true,
     autoHighlight: true,
@@ -172,7 +188,7 @@ const capas = [
 
 const superposicion = new deck.MapboxOverlay({
   interleaved: false,
-  layers: capas,
+  layers: hexagonos(),
   getTooltip: ({ object }) => object && object.length === 3 && {
     html: `<b>${fmt.format(object[2])}</b> descarga${object[2] === 1 ? "" : "s"}`,
     style: { background: "rgba(13,19,26,0.92)", color: "#e7edf3", fontSize: "12px",
@@ -181,6 +197,15 @@ const superposicion = new deck.MapboxOverlay({
   },
 });
 mapa.addControl(superposicion);
+
+document.getElementById("paleta").addEventListener("click", () => {
+  paleta = paleta === "azul" ? "calida" : "azul";
+  RAMPA = RAMPAS[paleta];
+  document.documentElement.dataset.tema = paleta;
+  localStorage.setItem("paleta-rayos", paleta);
+  pintarRampa();
+  superposicion.setProps({ layers: hexagonos() });
+});
 
 const botones = { inclinada: VISTA_INCLINADA, arriba: VISTA_ARRIBA };
 const quieto = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

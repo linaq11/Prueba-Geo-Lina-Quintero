@@ -22,7 +22,7 @@ DISCO_GB="${DISCO_GB:-20}"
 LLAVE="${LLAVE:-$HOME/.ssh/${NOMBRE}.pem}"
 
 # Ejecuta los comandos de AWS con el perfil y la región seleccionados.
-# Elimina los caracteres de retorno de carro que añade Windows.
+# Elimina los caracteres adicionales de los saltos de línea de Windows.
 aws_() { "$AWS" --profile "$PERFIL" --region "$REGION" "$@" | tr -d '\r'; }
 
 # Obtiene la IP pública del equipo para restringir el acceso remoto.

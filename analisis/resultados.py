@@ -332,7 +332,7 @@ def geojson(gdf):
     return json.loads(gdf.to_json(drop_id=True))
 
 
-def con_rotulo(gdf, vista):
+def con_etiqueta(gdf, vista):
     """Calcula las coordenadas donde se mostrará el nombre de cada elemento."""
 
     g = gdf.copy()
@@ -378,7 +378,7 @@ def contexto(area):
     for capa in ("departamentos", "municipios"):
 
         g = gpd.read_file(ruta, layer=capa).to_crs(4326)
-        g = con_rotulo(g, vista)
+        g = con_etiqueta(g, vista)
 
         # Para facilitar la lectura del mapa, solo se muestran los nombres
         # de los municipios con al menos 150 km² dentro del área de estudio.
@@ -418,7 +418,7 @@ def mapa_html(focos, geometrias, area):
         .value_counts()
     )
 
-    g = con_rotulo(
+    g = con_etiqueta(
         geometrias.to_crs(4326),
         area.to_crs(4326).geometry.iloc[0]
     )

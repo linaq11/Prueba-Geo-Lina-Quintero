@@ -1,6 +1,6 @@
-"""Genera dos láminas cartográficas con los resultados del análisis de amenaza.
+"""Genera dos mapas con los resultados del análisis de amenaza.
 
-Las láminas se elaboran en tamaño carta y orientación vertical. Cada una incluye
+Los mapas se elaboran en tamaño carta y orientación vertical. Cada uno incluye
 el título, la escala, las fuentes de información, las convenciones, el número
 de focos por nivel de amenaza y el sistema de referencia cartográfico.
 
@@ -17,11 +17,11 @@ descargar los mapas base de Esri.
 
 Se generan dos versiones:
 
-- mapa_amenaza_lamina.png: mapa base gris claro con relieve sombreado.
-- mapa_amenaza_lamina_satelital.png: imagen satelital con una capa blanca
+- mapa_amenaza_relieve.png: mapa base gris claro con relieve sombreado.
+- mapa_amenaza_satelital.png: imagen satelital con una capa blanca
   semitransparente para facilitar la lectura de los elementos del mapa.
 
-Uso: python analisis/lamina_amenaza.py
+Uso: python analisis/mapa_amenaza.py
 """
 
 from datetime import date
@@ -63,7 +63,7 @@ COLOR_NIVEL = {
     "Baja": "#94a3b8"
 }
 
-# Configuración de las dos versiones de la lámina.
+# Configuración de las dos versiones del mapa.
 # El mapa gris conserva su fondo original. En la versión satelital se aclara
 # la imagen para destacar los focos de calor y las geometrías de referencia.
 # Las variables velo_dentro y velo_fuera controlan la opacidad de la capa
@@ -76,7 +76,7 @@ VARIANTES = {
         velo_dentro=0.0,
         velo_fuera=0.0,
         relieve=True,
-        salida="mapa_amenaza_lamina.png"
+        salida="mapa_amenaza_relieve.png"
     ),
     "satelital": dict(
         fuente=cx.providers.Esri.WorldImagery,
@@ -85,7 +85,7 @@ VARIANTES = {
         velo_dentro=0.45,
         velo_fuera=0.75,
         relieve=False,
-        salida="mapa_amenaza_lamina_satelital.png"
+        salida="mapa_amenaza_satelital.png"
     ),
 }
 
@@ -97,7 +97,7 @@ MESES = [
 # Dimensiones de una hoja tamaño carta en pulgadas.
 W, H = 8.5, 11.0
 
-# Posición y tamaño del mapa y del cajetín.
+# Posición y tamaño del mapa y del recuadro de información cartográfica.
 # Los valores se expresan como proporciones del ancho y el alto de la hoja.
 MX, MY, MW, MH = 0.075, 0.315, 0.85, 0.645
 CAJ_Y0, CAJ_Y1 = 0.035, 0.282
@@ -169,7 +169,7 @@ def corto(nombre):
 
 
 def texto(fig, x, y, s, size=7, negrita=False, ha="center", **kw):
-    """Agrega un texto en la posición indicada de la lámina."""
+    """Agrega un texto en la posición indicada de la hoja."""
 
     fig.text(
         x, y, s,
@@ -182,7 +182,7 @@ def texto(fig, x, y, s, size=7, negrita=False, ha="center", **kw):
 
 
 def caja(fig, x0, y0, x1, y1, lw=0.8):
-    """Dibuja uno de los recuadros del cajetín."""
+    """Dibuja una de las divisiones del recuadro de información cartográfica."""
 
     fig.add_artist(
         Rectangle(
@@ -198,7 +198,7 @@ def caja(fig, x0, y0, x1, y1, lw=0.8):
 
 # Los nombres de los ríos se representan en cursiva azul.
 # Los demás elementos utilizan tonos similares a los de su simbología.
-ROTULO = {
+ESTILO_ETIQUETA = {
     "vía": dict(color="#6e3a24", fontweight="bold"),
     "río": dict(color="#1f5f99", style="italic", fontweight="bold"),
     "red eléctrica": dict(color="#222222"),
@@ -206,7 +206,7 @@ ROTULO = {
 }
 
 
-def rotular(ax, tipo, nombre, g):
+def ubicar_etiqueta(ax, tipo, nombre, g):
     """Ubica el nombre de cada elemento según la forma de su geometría."""
 
     estilo = dict(
@@ -215,7 +215,7 @@ def rotular(ax, tipo, nombre, g):
         va="center",
         path_effects=HALO_FINO,
         zorder=8,
-        **ROTULO[tipo]
+        **ESTILO_ETIQUETA[tipo]
     )
 
     # Ubica el nombre de cada área protegida junto al polígono.
@@ -394,8 +394,8 @@ def barra_escala(fig, escala, xc, y):
 def relieve(ax):
     """Genera el relieve sombreado a partir del modelo de elevación Copernicus.
 
-    La lámina utiliza una exageración vertical de diez veces y una opacidad
-    del 30 % para resaltar las variaciones del terreno a la escala de impresión.
+    El mapa utiliza una exageración vertical de diez veces y una opacidad
+    del 30 % para resaltar las variaciones del terreno a la escala del mapa.
     En el mapa interactivo se utiliza una exageración vertical de ocho veces.
     """
 
@@ -494,7 +494,7 @@ def limites_admin(ax):
 
 
 def dibujar_mapa(fig, area, geometrias, focos, var):
-    """Dibuja las capas del mapa y determina la escala de impresión."""
+    """Dibuja las capas del mapa y determina la escala del mapa."""
 
     ax = fig.add_axes([MX, MY, MW, MH])
 
@@ -526,7 +526,7 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
     )
 
     # Descarga el mapa base de Esri y lo adapta al sistema
-    # de referencia utilizado en la lámina.
+    # de referencia utilizado en el mapa.
     cx.add_basemap(
         ax,
         source=var["fuente"],
@@ -606,7 +606,7 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
         geometrias.geometry
     ):
         if tipo != "vía":
-            rotular(ax, tipo, corto(nombre), g)
+            ubicar_etiqueta(ax, tipo, corto(nombre), g)
 
     # Dibuja una cuadrícula cada 20 km y muestra las coordenadas
     # en metros en los cuatro lados del mapa.
@@ -671,8 +671,8 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
     return escala
 
 
-def dibujar_cajetin(fig, focos, escala, var):
-    """Organiza la información cartográfica en el cajetín inferior de la lámina."""
+def dibujar_recuadro_informacion(fig, focos, escala, var):
+    """Organiza la información cartográfica en la sección inferior del mapa."""
 
     # Título, ubicación y escala.
     caja(fig, MX, CAJ_Y0, X_DIV, CAJ_Y1)
@@ -910,7 +910,7 @@ def dibujar_cajetin(fig, focos, escala, var):
 
 
 def main():
-    """Lee las capas de entrada y genera las dos versiones de la lámina."""
+    """Lee las capas de entrada y genera las dos versiones del mapa."""
 
     plt.rcParams["font.family"] = "Arial"
 
@@ -930,12 +930,12 @@ def main():
         layer="focos_calor"
     ).to_crs(CRS)
 
-    # Genera una lámina para cada mapa base.
+    # Genera un mapa con cada mapa base.
     for var in VARIANTES.values():
 
         fig = plt.figure(figsize=(W, H), facecolor="white")
 
-        # Dibuja el marco exterior de la lámina.
+        # Dibuja el marco exterior de la hoja.
         fig.add_artist(
             Rectangle(
                 (0.035, 0.02),
@@ -951,16 +951,16 @@ def main():
             fig, area, geometrias, focos, var
         )
 
-        dibujar_cajetin(fig, focos, escala, var)
+        dibujar_recuadro_informacion(fig, focos, escala, var)
 
-        # Exporta la lámina en formato PNG a 220 puntos por pulgada.
+        # Exporta el mapa en formato PNG a 220 puntos por pulgada.
         salida = CARPETA / var["salida"]
 
         fig.savefig(salida, dpi=220)
         plt.close(fig)
 
         print(
-            f"Lámina guardada en {salida} "
+            f"Mapa guardado en {salida} "
             f"(escala 1:{fmt(escala)})"
         )
 

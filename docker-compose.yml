@@ -1,30 +1,39 @@
-# Parte 2. Configuración de la base de datos espacial y su interfaz de administración.
-# Las credenciales se guardan en el archivo .env, excluido del repositorio.
+# Configuración de los servicios de las Partes 2 y 4 de la prueba.
+# Las credenciales se almacenan en el archivo .env, excluido del repositorio.
 # El archivo .env.example sirve como plantilla de configuración.
-# El acceso remoto a ambos servicios se realiza mediante un túnel SSH.
+# El acceso remoto a PostgreSQL y pgAdmin se realiza mediante un túnel SSH.
 
 name: prueba-geo
 
 services:
-  # Base de datos PostgreSQL con PostGIS para almacenar y consultar datos espaciales.
+  # Parte 2. Base de datos PostgreSQL 17 con PostGIS y TimescaleDB.
+  # PostGIS permite almacenar y consultar datos espaciales.
+  # TimescaleDB organiza las descargas eléctricas de la Parte 4
+  # en particiones temporales.
   db:
-    image: postgis/postgis:17-3.5
+    image: timescale/timescaledb-ha:pg17.12-ts2.32.3
     restart: unless-stopped
+
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      # Conserva los datos al recrear el contenedor.
-      - pgdata:/var/lib/postgresql/data
 
-      # Ejecuta los scripts SQL durante la primera inicialización de la base de datos.
+    volumes:
+      # Conserva la información de la base de datos al reiniciar
+      # o recrear el contenedor.
+      - pgdata_ts:/home/postgres/pgdata
+
+      # Ejecuta los scripts SQL durante la primera inicialización
+      # de la base de datos.
       - ./sql:/docker-entrypoint-initdb.d:ro
+
     ports:
       # Restringe el acceso al puerto 5432 a la propia máquina virtual.
       - "127.0.0.1:5432:5432"
 
-    # Comprueba periódicamente si la base de datos acepta conexiones.
+    # Comprueba periódicamente si PostgreSQL está listo
+    # para recibir conexiones.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -32,29 +41,72 @@ services:
       retries: 5
       start_period: 30s
 
-  # Interfaz web para administrar la base de datos.
+  # Parte 2. Interfaz web para administrar la base de datos.
   pgadmin:
     image: dpage/pgadmin4:9.19
     restart: unless-stopped
+
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+
     volumes:
       # Conserva la configuración de pgAdmin al recrear el contenedor.
       - pgadmin_data:/var/lib/pgadmin
 
-      # Carga la configuración de conexión al servidor de base de datos.
+      # Carga la configuración de conexión al servidor de PostgreSQL.
       - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
+
     ports:
       # Restringe el acceso a la interfaz web a la propia máquina virtual.
       - "127.0.0.1:5050:80"
 
-    # Inicia pgAdmin cuando la base de datos esté lista para recibir conexiones.
+    # Inicia pgAdmin cuando PostgreSQL esté listo para recibir conexiones.
     depends_on:
       db:
         condition: service_healthy
 
-# Almacenamiento persistente para la base de datos y pgAdmin.
+  # Parte 4. Extracción, transformación y carga de las descargas
+  # eléctricas detectadas por el sensor GLM del satélite GOES-19.
+  #
+  # El servicio utiliza un perfil independiente para ejecutarse únicamente
+  # cuando se solicita o mediante una tarea programada con cron.
+  #
+  # Ejemplo de ejecución:
+  # docker compose run --rm etl --fecha 2026-10-15 --hora 21
+
+  etl:
+    # Construye la imagen desde la carpeta principal del repositorio
+    # para incluir los archivos de Python y SQL.
+    build:
+      context: .
+      dockerfile: etl/Dockerfile
+
+    profiles: ["etl"]
+
+    # Utiliza la red interna de Docker para conectarse directamente
+    # al servicio de PostgreSQL.
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      GLM_BBOX: ${GLM_BBOX}
+
+    volumes:
+      # Conserva los archivos NetCDF descargados para reutilizarlos
+      # en ejecuciones posteriores.
+      - glm_datos:/datos
+
+    # Ejecuta el ETL cuando la base de datos esté disponible.
+    depends_on:
+      db:
+        condition: service_healthy
+
+# Volúmenes de almacenamiento para la base de datos, la configuración
+# de pgAdmin y los archivos descargados por el ETL.
 volumes:
-  pgdata:
+  pgdata_ts:
   pgadmin_data:
+  glm_datos:

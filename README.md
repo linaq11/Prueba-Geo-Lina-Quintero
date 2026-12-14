@@ -6,7 +6,7 @@ Sobre este entorno se desarrollan dos procesos de análisis. El primero clasific
 
 | Amenaza por proximidad a focos de calor (Parte 3) | Descargas eléctricas GLM en 3D (Parte 4) |
 | --- | --- |
-| [![Mapa interactivo de amenaza por proximidad a focos de calor en Meta y Casanare](docs/portada_amenaza.jpg)](analisis/mapa_amenaza.html) | [![Mapa en 3D de las descargas eléctricas GLM agrupadas en hexágonos](docs/portada_rayos_3d.jpg)](etl/mapa_rayos_3d.html) |
+| [![Mapa interactivo de amenaza por proximidad a focos de calor en Meta y Casanare](docs/portada_amenaza.jpg)](https://linaq11.github.io/Prueba-Geo-Lina-Quintero/analisis/mapa_amenaza.html) | [![Mapa en 3D de las descargas eléctricas GLM agrupadas en hexágonos](docs/portada_rayos_3d.jpg)](https://linaq11.github.io/Prueba-Geo-Lina-Quintero/etl/mapa_rayos_3d.html) |
 
 ## Arquitectura
 

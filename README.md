@@ -430,7 +430,7 @@ Todos los comandos se ejecutan desde la carpeta principal del repositorio.
 | `analisis/resultados.gpkg` | Tablas `geometrias_referencia` y `focos_calor` exportadas desde PostGIS, con `distancia_m`, `id_geometria_cercana` y `nivel_amenaza`. |
 | `analisis/comparacion_conteos.csv` | Conteo por nivel de amenaza en cada forma de cálculo. |
 | `analisis/resumen_amenaza.csv` | Focos por nivel de amenaza y por geometría más cercana. |
-| `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, muestra las franjas de 500 m, 2.000 m y 5.000 m alrededor de las geometrías, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base. |
+| `analisis/mapa_amenaza.html` | Mapa interactivo: se abre en el navegador, muestra las franjas de 500 m, 2.000 m y 5.000 m alrededor de las geometrías, permite filtrar por nivel, muestra los datos de cada foco y las coordenadas del cursor. Requiere conexión a internet para el mapa base y `analisis/relieve.png` en la misma carpeta: si se copia solo el HTML, el mapa se abre sin el relieve. |
 | `analisis/plantilla_mapa.html` | Plantilla del mapa interactivo. `resultados.py` la completa con los datos y genera `mapa_amenaza.html`. |
 | `analisis/mapa_amenaza_relieve.png` | Mapa en tamaño carta vertical: grilla en EPSG:9377, rosa de los vientos y recuadro de información cartográfica con escala, convenciones, resumen por nivel y sistema de referencia. |
 | `analisis/contexto.gpkg`, `analisis/dem.tif`, `analisis/relieve.png` | Capas de contexto de los mapas: límites del IGAC, DEM Copernicus en EPSG:9377 y relieve sombreado para el mapa interactivo. |
@@ -679,7 +679,7 @@ El script también acepta una exportación de `glm_flashes` en CSV con `--csv`, 
 
 ```bash
 cd ~/prueba-geo
-docker compose exec -T db psql -U geo -d geo -c "\copy (SELECT flash_id, fecha_hora, energia_j, area_m2, calidad, ST_X(geom) AS lon, ST_Y(geom) AS lat FROM glm_flashes WHERE archivo LIKE 'OR_GLM-L2-LCFA_G19_s202627820%') TO STDOUT CSV HEADER" > ~/glm.csv
+docker compose exec -T db psql -U geo -d geo -c "\copy (SELECT archivo, flash_id, fecha_hora, energia_j, area_m2, calidad, ST_X(geom) AS lon, ST_Y(geom) AS lat FROM glm_flashes WHERE archivo LIKE 'OR_GLM-L2-LCFA_G19_s202627820%') TO STDOUT CSV HEADER" > ~/glm.csv
 ```
 
 ```bash
@@ -734,7 +734,8 @@ La página se abre en el navegador y necesita conexión a internet: carga deck.g
 | SSH se queda esperando hasta agotar el tiempo | Cambió la IP del equipo local, o la VM se reinició con otra IP pública | Ejecutar de nuevo `infra/crear_vm.sh`, que autoriza la IP actual y muestra la IP de la VM. |
 | `permission denied` al usar `docker` sin `sudo` | La sesión SSH se abrió antes de agregar el usuario al grupo `docker` | Cerrar la sesión SSH y volver a conectarse. |
 | `bind: Address already in use` al abrir un túnel | El puerto local ya está ocupado, por otro túnel o por un PostgreSQL local | Cerrar el otro túnel, o usar otro puerto local (por ejemplo `-L 15432:127.0.0.1:5432`) y definir `export PGPORT=15432`. |
-| `pip install` falla con `No matching distribution found` | La versión de Python es anterior a 3.12 | Instalar Python 3.12 o superior y crear de nuevo el entorno virtual. |
-| `password authentication failed` en `resultados.py` o `mapa_rayos.py` | Falta `PGPASSWORD`, el túnel está cerrado o `PGUSER` apunta a otro usuario | Abrir el túnel al puerto 5432 y definir `PGPASSWORD` como en el paso 3 de la Parte 3. |
-| `mapa_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` o `PROJ_DATA` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que define `PROJ_LIB` para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` con la carpeta `proj_data` del paquete `rasterio` instalado: `export PROJ_DATA="$(python -c 'import os, rasterio; print(os.path.join(os.path.dirname(rasterio.__file__), "proj_data"))')"`. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
+| `pip install` falla con `No matching distribution found` | La versión de Python es anterior a 3.12, que exige `rasterio==1.5.0`. El mismo mensaje aparece si `pip` no puede conectarse a PyPI | Comprobar la versión con `python --version`. Si es anterior a 3.12, instalar una versión más reciente y crear de nuevo el entorno virtual; si no, revisar la conexión a internet o el proxy. |
+| `Connection refused` en el puerto 5432 al ejecutar `resultados.py` o `mapa_rayos.py` | El túnel SSH no está abierto | Abrir el túnel al puerto 5432 como en el paso 2 de la Parte 3. |
+| `password authentication failed` en `resultados.py` o `mapa_rayos.py` | Falta `PGPASSWORD`, `PGUSER` apunta a otro usuario, o el túnel está cerrado y en el puerto 5432 responde un PostgreSQL instalado en el equipo local | Definir `PGPASSWORD` como en el paso 3 de la Parte 3 y comprobar que el túnel esté abierto. Si hay un PostgreSQL local en el puerto 5432, usar otro puerto para el túnel, como se indica en la fila de `bind: Address already in use`. |
+| `mapa_amenaza.py` falla con `proj.db ... contains DATABASE.LAYOUT.VERSION.MINOR` | La variable `PROJ_LIB` apunta a la base de PROJ de otra instalación (por ejemplo, la de PostgreSQL en Windows, que la define para todo el sistema) | Antes de ejecutar el script, definir `PROJ_DATA` con la carpeta `proj_data` del paquete `rasterio` instalado: `export PROJ_DATA="$(python -c 'import os, rasterio; print(os.path.join(os.path.dirname(rasterio.__file__), "proj_data"))')"`. PROJ lee `PROJ_DATA` antes que `PROJ_LIB`. |
 | Un cambio en `sql/` no se refleja en la base de datos | Los scripts de `sql/` solo se ejecutan cuando el volumen está vacío | Ejecutar el script a mano con `docker compose exec -T db psql -U geo -d geo < sql/<archivo>.sql`. |

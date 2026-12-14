@@ -1,8 +1,10 @@
-"""Genera el mapa con los resultados del análisis de amenaza.
+"""Genera un mapa del nivel de amenaza de los focos de calor según su
+distancia a las geometrías de referencia.
 
-El mapa se elabora en tamaño carta y orientación vertical. Incluye
-el título, la escala, las fuentes de información, las convenciones, el número
-de focos por nivel de amenaza y el sistema de referencia cartográfico.
+El mapa se presenta en tamaño carta y orientación vertical. Incluye el
+título, la escala, las coordenadas, las convenciones, las fuentes de
+información, el sistema de referencia y un resumen de la cantidad y el
+porcentaje de focos por nivel de amenaza.
 
 El script utiliza cuatro archivos de la carpeta analisis/:
 
@@ -53,7 +55,8 @@ RANGOS = [
     "más de 5.000 m"
 ]
 
-# Misma paleta que el mapa interactivo (plantilla_mapa.html).
+# Se utilizan los mismos colores del mapa interactivo (plantilla_mapa.html)
+# para facilitar la comparación entre ambas representaciones.
 COLOR_NIVEL = {
     "Muy alta": "#f26d85",
     "Alta": "#fb9a5b",
@@ -61,8 +64,9 @@ COLOR_NIVEL = {
     "Baja": "#94a3b8"
 }
 
-# Jerarquía de los focos: la amenaza baja queda pequeña y translúcida, y la
-# muy alta, más grande. tamaño es el área del símbolo en puntos al cuadrado.
+# El tamaño y la opacidad de los símbolos aumentan con el nivel de
+# amenaza para destacar los focos que requieren mayor atención.
+# El tamaño corresponde al área del símbolo en puntos cuadrados.
 FOCO = {
     "Muy alta": dict(tamaño=22, alpha=1.0, borde="#3f3f46", grosor=0.3),
     "Alta": dict(tamaño=10, alpha=0.95, borde="#3f3f46", grosor=0.3),
@@ -104,8 +108,8 @@ HALO = [pe.withStroke(linewidth=2.4, foreground="white")]
 # Formato numérico con punto como separador de miles.
 fmt = lambda v: f"{int(round(v)):,}".replace(",", ".")
 
-# Las áreas protegidas se representan con un relleno verde al 28 % de
-# opacidad para conservar la visibilidad del mapa base.
+# Las áreas protegidas se representan en verde con una opacidad del 28 %
+# para distinguirlas sin ocultar los elementos del mapa base.
 VERDE_RELLENO = (139 / 255, 230 / 255, 100 / 255, 0.28)
 VERDE_BORDE = (76 / 255, 175 / 255, 80 / 255)
 
@@ -127,9 +131,9 @@ ESTILO = {
 
 LIMITE_AREA = dict(color="#111111", linewidth=0.8)
 
-# Los límites departamentales y municipales se diferencian mediante
-# el grosor de las líneas y el patrón de trazos. Van en gris claro porque
-# son contexto y no datos del análisis.
+# Los límites departamentales y municipales se diferencian por el grosor
+# y el tipo de línea. Se utilizan tonos grises para dar prioridad visual
+# a los focos de calor y las geometrías de referencia.
 LIMITE_DEPTO = dict(
     color="#8a8a8a",
     linewidth=1.0,
@@ -486,7 +490,7 @@ def limites_admin(ax):
 
 
 def dibujar_mapa(fig, area, geometrias, focos, var):
-    """Dibuja las capas del mapa y determina la escala del mapa."""
+    """Representa las capas geográficas y calcula la escala del mapa."""
 
     ax = fig.add_axes([MX, MY, MW, MH])
 
@@ -497,8 +501,9 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
     ancho_m = MW * W * 0.0254
     alto_m = MH * H * 0.0254
 
-    # Selecciona la primera escala que permita representar toda el área
-    # de estudio con un margen adicional.
+    # Selecciona la escala de mayor detalle que permita representar toda
+    # el área de estudio con un margen adicional. Si ninguna alcanza, el
+    # mapa cortaría el área, de modo que se detiene con un mensaje.
     for escala in [600_000, 650_000, 700_000, 750_000]:
 
         if (
@@ -506,6 +511,12 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
             and alto_m * escala > (y1 - y0) * 1.04
         ):
             break
+
+    else:
+        raise SystemExit(
+            "El área de estudio no cabe en el mapa ni a escala 1:750.000. "
+            "Se debe agregar una escala menor a la lista."
+        )
 
     ax.set_xlim(
         cxm - ancho_m * escala / 2,
@@ -542,8 +553,9 @@ def dibujar_mapa(fig, area, geometrias, focos, var):
             **ESTILO[tipo]
         )
 
-    # Orden de dibujo: la amenaza muy alta, por ser la más grande, va
-    # debajo de la alta y la media para no taparlas. La baja va al fondo.
+    # Los focos de amenaza baja se dibujan primero. A continuación, se
+    # representan los de amenaza muy alta, alta y media, de manera que
+    # los símbolos de mayor tamaño no oculten los más pequeños.
     for i, nivel in enumerate(["Baja", "Muy alta", "Alta", "Media"]):
 
         estilo = FOCO[nivel]
@@ -873,7 +885,9 @@ def dibujar_recuadro_informacion(fig, focos, escala, var):
 def main():
     """Lee las capas de entrada y genera el mapa."""
 
-    plt.rcParams["font.family"] = "Arial"
+    # Arial no viene instalada en todos los sistemas, sobre todo en Linux.
+    # Si falta, se usa DejaVu Sans, incluida con matplotlib.
+    plt.rcParams["font.family"] = ["Arial", "DejaVu Sans"]
 
     # Transforma las capas al sistema de referencia utilizado en el mapa.
     area = gpd.read_file(
@@ -914,7 +928,8 @@ def main():
 
         dibujar_recuadro_informacion(fig, focos, escala, var)
 
-        # Exporta el mapa en formato PNG a 220 puntos por pulgada.
+        # Guarda el mapa en formato PNG con una resolución de 220 píxeles
+        # por pulgada.
         salida = CARPETA / var["salida"]
 
         fig.savefig(salida, dpi=220)

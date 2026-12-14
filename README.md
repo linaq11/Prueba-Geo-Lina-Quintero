@@ -668,6 +668,8 @@ El script `etl/mapa_rayos.py` genera `etl/mapa_rayos.png`, un mapa con tres pane
 | Acercamiento a Bogotá | Descargas alrededor de la Plaza de Bolívar, con anillos de 5 y 10 km y su conteo. Las distancias se calculan en EPSG:9377. |
 | Descargas por minuto | Conteo por minuto en toda el área de consulta y a 10 km de la Plaza de Bolívar. Solo cuenta las descargas dentro de la hora, sin las 8 de las 19:59:59. |
 
+![Mapa de las descargas eléctricas detectadas por el sensor GLM](etl/mapa_rayos.png)
+
 Se ejecuta en el **equipo local**, con las dependencias de la Parte 3, el túnel abierto y `PGPASSWORD` definida, como en los pasos 2 y 3 de la Parte 3. Igual que `analisis/conexion.py`, el script usa `localhost`, `5432`, `geo` y `geo` si no se definen `PGHOST`, `PGPORT`, `PGDATABASE` y `PGUSER`. Selecciona las descargas por los archivos de la hora, el mismo criterio del ETL:
 
 ```bash

@@ -20,6 +20,7 @@ import math
 import sys
 from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 from pyproj import Transformer
 
@@ -37,6 +38,9 @@ def argumentos():
     p.add_argument("--csv", help="Exportación de glm_flashes, en vez de la base")
     p.add_argument("--lado-km", type=float, default=10,
                    help="Distancia del centro a cada vértice del hexágono, en km")
+    p.add_argument("--bbox", default="-82,-4.3,-66.8,13.5",
+                   help="Área de consulta del ETL (oeste,sur,este,norte), solo para el texto del panel")
+    p.add_argument("--limites", default=CARPETA / "limites.gpkg")
     p.add_argument("--salida", default=CARPETA / "mapa_rayos_3d.html")
     return p.parse_args()
 
@@ -81,6 +85,13 @@ def main():
     if int(conteo.sum()) != len(d):
         raise SystemExit(f"Los hexágonos suman {conteo.sum()} y hay {len(d)} descargas")
 
+    # El ETL filtra por el bounding box nacional, que también cubre países vecinos y mar.
+    # Se cuentan aparte las descargas sobre el territorio continental e insular, con la unión
+    # de los departamentos de Natural Earth 1:10 millones (incluye San Andrés y Providencia).
+    deptos = gpd.read_file(a.limites, layer="departamentos")
+    puntos = gpd.GeoSeries(gpd.points_from_xy(d["lon"], d["lat"]), crs=4326)
+    nacional = int(puntos.within(deptos.to_crs(4326).geometry.union_all()).sum())
+
     orden = np.argsort(conteo)
     celdas = [[round(float(lon[i]), 4), round(float(lat[i]), 4), int(conteo[i])]
               for i in orden]
@@ -90,6 +101,8 @@ def main():
         "celdas": celdas,
         "lado_m": lado,
         "total": int(len(d)),
+        "nacional": nacional,
+        "bbox": [float(v) for v in a.bbox.split(",")],
         "maximo": int(conteo.max()),
         "fecha": inicio.strftime("%d/%m/%Y"),
         "hora": f"{inicio.hour:02d}:00 a {(inicio.hour + 1) % 24:02d}:00 UTC "
@@ -102,6 +115,7 @@ def main():
 
     print(f"Descargas: {len(d)} | hexágonos ocupados: {len(celdas)} | "
           f"máximo en un hexágono: {conteo.max()}")
+    print(f"Sobre el territorio de Colombia: {nacional} ({nacional / len(d):.1%})")
     print(f"Mapa: {a.salida}")
 
 

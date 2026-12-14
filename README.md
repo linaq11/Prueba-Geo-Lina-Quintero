@@ -4,6 +4,10 @@ Este proyecto reúne las herramientas necesarias para almacenar, administrar y a
 
 Sobre este entorno se desarrollan dos procesos de análisis. El primero clasifica la amenaza de los focos de calor según su distancia a las geometrías de referencia. El segundo extrae, transforma y carga (ETL) los datos de descargas eléctricas detectadas por el sensor GLM del satélite GOES-19.
 
+| Amenaza por proximidad a focos de calor (Parte 3) | Descargas eléctricas GLM en 3D (Parte 4) |
+| --- | --- |
+| [![Mapa interactivo de amenaza por proximidad a focos de calor en Meta y Casanare](docs/portada_amenaza.jpg)](analisis/mapa_amenaza.html) | [![Mapa en 3D de las descargas eléctricas GLM agrupadas en hexágonos](docs/portada_rayos_3d.jpg)](etl/mapa_rayos_3d.html) |
+
 ## Arquitectura
 
 Los scripts de la Parte 3 se ejecutan en el equipo local y llegan a la base de datos por un túnel SSH. La base de datos, pgAdmin y el ETL corren en la máquina virtual, con sus puertos limitados a `127.0.0.1`.
@@ -95,6 +99,7 @@ aws ec2 describe-instances --profile keraunos --region us-east-1 \
 | `pgadmin/servers.json` | Configuración de la conexión entre pgAdmin y PostGIS. |
 | `analisis/` | Parte 3: generación de datos, clasificación de la amenaza, resultados y mapa. |
 | `etl/` | Parte 4: ETL de descargas eléctricas GLM, imagen de Docker, consulta a 10 km y mapa de las descargas. |
+| `docs/` | Capturas de los dos mapas interactivos que se muestran al inicio de este documento. |
 
 ## Instalación desde cero
 
@@ -715,6 +720,8 @@ python etl/mapa_rayos_3d.py --fecha 2026-10-05 --hora 20 --csv glm.csv
 ```
 
 Para la hora del 5 de octubre informa 27.881 descargas en 1.016 hexágonos, con 812 en el más activo. El script comprueba que la suma de los hexágonos sea igual al número de descargas.
+
+El ETL filtra por el bounding box nacional, que también cubre países vecinos y mar. Por eso el mapa informa aparte cuántas descargas caen sobre el territorio continental e insular de Colombia: 20.976 de las 27.881 (75,2 %). Ese conteo usa la unión de los departamentos de `etl/limites.gpkg`, que incluye San Andrés y Providencia. Como el límite está generalizado, la cifra es aproximada cerca de las fronteras y no incluye las áreas marítimas.
 
 La página se abre en el navegador y necesita conexión a internet: carga deck.gl y MapLibre desde unpkg, el mapa base oscuro de CARTO y los mosaicos de elevación de AWS Terrain Tiles para el sombreado, sin llaves de acceso. Se gira con clic derecho y arrastrar, y el panel permite cambiar entre la vista inclinada y la vista desde arriba, y entre dos rampas de color (cálida o azul) con el botón «Paleta».
 

@@ -713,6 +713,8 @@ El límite de Bogotá viene del IGAC porque el de Natural Earth está generaliza
 
 El script `etl/mapa_rayos_3d.py` genera `etl/mapa_rayos_3d.html`, una página interactiva en la que las descargas de la hora se agrupan en hexágonos. Cada hexágono tiene un radio de 10 km, medido desde el centro hasta sus vértices en EPSG:9377. Cuantas más descargas eléctricas se registran, mayor es la altura y más intenso el color. Ambas representaciones utilizan una escala de raíz cuadrada. Debajo de las columnas se muestra el sombreado del relieve.
 
+Los hexágonos de ambos mapas no coinciden porque se construyen en sistemas de coordenadas diferentes. El mapa estático utiliza grados de longitud y latitud, con 95 hexágonos a lo ancho del área de consulta y una escala de color logarítmica. En cambio, el mapa 3D los genera en metros (EPSG:9377), manteniendo un tamaño uniforme en la proyección. Por esta razón, los conteos por hexágono no son directamente comparables entre ambos mapas.
+
 Lee los datos igual que `etl/mapa_rayos.py`, de la base de datos o de la exportación en CSV, y se ejecuta en el **equipo local**:
 
 ```bash

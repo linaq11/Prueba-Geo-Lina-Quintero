@@ -605,7 +605,7 @@ En la **VM**, se agrega la tarea a la tabla de cron sin abrir un editor y se com
 crontab -l
 ```
 
-El archivo `~/glm_cron.log` aparece después de la primera ejecución, en el siguiente minuto 10. Para no esperarla, se puede ejecutar la tarea una vez a mano; procesa hasta 24 horas, en unos 3 minutos:
+El archivo `~/glm_cron.log` aparece después de la primera ejecución, en el siguiente minuto 10. Para no esperarla, se puede ejecutar la tarea una vez a mano; procesa hasta 24 horas, en 3 a 8 minutos según los créditos de CPU de la VM:
 
 ```bash
 bash ~/prueba-geo/infra/cron_glm.sh >> ~/glm_cron.log 2>&1

@@ -211,8 +211,15 @@ const hexagonos = () => [
     diskResolution: 6,
     radius: DATOS.lado_m,
     angle: 90,
+    // Reduce ligeramente el tamaño visible de las columnas para distinguir
+    // los hexágonos contiguos. El conteo de las descargas se realiza antes,
+    // sobre la malla completa, en mapa_rayos_3d.py.
     coverage: 0.92,
     extruded: true,
+    // La altura de las columnas representa la cantidad de descargas. Se usa la
+    // raíz cuadrada para que las zonas con menor actividad sigan siendo visibles.
+    // La columna más alta mide 150 km en la escena: es un recurso gráfico y no
+    // corresponde a la altitud de las descargas.
     elevationScale: 150000 / Math.sqrt(DATOS.maximo),
     getPosition: d => [d[0], d[1]],
     getElevation: d => Math.sqrt(d[2]),

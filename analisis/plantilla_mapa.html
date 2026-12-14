@@ -165,11 +165,12 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
 const DATOS = __DATOS__;
 const NIVELES = ["Muy alta", "Alta", "Media", "Baja"];
-// El color de cada nivel sale de una variable CSS, que cambia entre los tonos rojos y los morados.
+// Los colores de cada nivel de amenaza se actualizan según
+// la paleta seleccionada por el usuario (variables CSS).
 const VAR_NIVEL = { "Muy alta": "--muy-alta", "Alta": "--alta", "Media": "--media", "Baja": "--baja" };
 const COLOR = n => css(VAR_NIVEL[n]);
-// Jerarquía de los focos: tamaño relativo, opacidad y borde por nivel.
-// La amenaza baja queda pequeña y translúcida; la muy alta, más grande y con anillos alrededor.
+// El tamaño, la opacidad y el borde de los símbolos varían según
+// el nivel de amenaza para facilitar su identificación.
 const FOCO = {
   "Muy alta": { escala: 1.45, opacidad: 1, grosor: 0.6 },
   // Leaflet redondea el radio a píxeles enteros: con el radio base de 2,6 px estas escalas dan
@@ -178,10 +179,12 @@ const FOCO = {
   "Media": { escala: 1.05, opacidad: 0.85, grosor: 0.3 },
   "Baja": { escala: 0.75, opacidad: 0.5, grosor: 0 },
 };
-// Las franjas van en un solo tono rojo que se desvanece con la distancia.
+// La intensidad del sombreado de las tres franjas disminuye a medida que
+// aumenta la distancia a las geometrías de referencia.
 const FRANJA = { "Muy alta": 0.32, "Alta": 0.17, "Media": 0.07 };
-// Orden de dibujo: la amenaza muy alta, por ser la más grande, va debajo de la alta y la media
-// para no taparlas. La baja va al fondo.
+// Los focos de amenaza baja se dibujan primero. Después, los de amenaza muy
+// alta, alta y media, de manera que los símbolos de mayor tamaño no oculten
+// los más pequeños.
 const ORDEN = ["Baja", "Muy alta", "Alta", "Media"];
 DATOS.focos.features.sort((a, b) => ORDEN.indexOf(a.properties.nivel_amenaza) - ORDEN.indexOf(b.properties.nivel_amenaza));
 // Los colores de líneas y bordes salen de las variables CSS del tema activo.
@@ -195,8 +198,12 @@ const ESTILO = {
 const NOMBRE_TIPO = { "red eléctrica": "línea de transmisión eléctrica" };
 const tipo = t => NOMBRE_TIPO[t] || t;
 const fmt = n => Number(n).toLocaleString("es-CO", { maximumFractionDigits: 0 });
+// Las distancias se muestran con un decimal: sin él, 499,8 m se leería como
+// 500 m en un foco clasificado en amenaza muy alta.
+const fmtDistancia = n => Number(n).toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-// Paleta: roja sobre grafito por defecto, o morada; el botón alterna entre ellas y se guarda la elección.
+// Guarda la paleta seleccionada para conservarla al volver a abrir el mapa.
+// La roja sobre grafito es la predeterminada; la otra opción es la morada.
 let tema = localStorage.getItem("paleta-mapa") === "morado" ? "morado" : "oscuro";
 document.documentElement.dataset.tema = tema;
 
@@ -216,7 +223,8 @@ mapa.getPane("relieve").classList.add("leaflet-relieve-pane");
 if (DATOS.relieve) L.imageOverlay("relieve.png", DATOS.relieve, { pane: "relieve", interactive: false }).addTo(mapa);
 mapa.createPane("limites").style.zIndex = 350;
 const capasLimites = [];
-// Desplazamiento en píxeles de rótulos que caen sobre focos; positivo en y es hacia abajo.
+// Ajusta la posición de algunos nombres para evitar que se superpongan con
+// los focos de calor. Valores en píxeles; un valor positivo en y desplaza hacia abajo.
 const DESPLAZA = { "Río Guirripa": [52, 34], "Línea 115 kV": [0, -16] };
 const rotulo = (lat, lon, texto, clase) => lat == null ? null :
   L.tooltip({ permanent: true, direction: "center", className: `rotulo ${clase}`, interactive: false,
@@ -239,13 +247,21 @@ const dosLineas = t => {
   const i = esp.reduce((a, b) => Math.abs(b - t.length / 2) < Math.abs(a - t.length / 2) ? b : a);
   return t.slice(0, i) + "<br>" + t.slice(i + 1);
 };
-// Las vías van sin rótulo; su nombre aparece al pasar el cursor.
+// Los nombres de las vías se muestran al pasar el cursor sobre ellas.
 DATOS.geometrias.features.filter(f => f.properties.tipo !== "vía").forEach(f => rotulo(f.properties.rot_lat, f.properties.rot_lon,
   dosLineas(corto(f.properties.nombre)), `geom ${f.properties.tipo === "río" ? "rio" : ""}`));
 
 const area = L.geoJSON(DATOS.area, { interactive: false,
-  style: () => ({ color: css("--limite"), weight: 1, dashArray: "2 4", fill: false }) }).addTo(mapa);mapa.fitBounds(area.getBounds(), { paddingTopLeft: [395, 8], paddingBottomRight: [255, 8] });
-// Escala de los rótulos respecto al zoom inicial: más chicos al alejar, más grandes al acercar.
+  style: () => ({ color: css("--limite"), weight: 1, dashArray: "2 4", fill: false }) }).addTo(mapa);
+// Ajusta la vista inicial al espacio disponible, teniendo en cuenta el panel
+// de información y la leyenda. En pantallas de 640 px o menos, el panel ocupa
+// el 58 % inferior de la pantalla y la leyenda se oculta.
+const angosta = () => window.matchMedia("(max-width: 640px)").matches;
+const margenes = () => angosta()
+  ? { paddingTopLeft: [8, 8], paddingBottomRight: [8, Math.round(window.innerHeight * 0.58) + 8] }
+  : { paddingTopLeft: [395, 8], paddingBottomRight: [255, 8] };
+mapa.fitBounds(area.getBounds(), margenes());
+// El tamaño de los símbolos y de las etiquetas se adapta al nivel de acercamiento del mapa.
 const zoomInicial = mapa.getZoom();
 let focosListos = false;  // la capa de focos se crea más abajo
 const ajustarRotulos = () => {
@@ -304,7 +320,7 @@ const capaFocos = L.geoJSON(DATOS.focos, {
   onEachFeature: (f, capa) => {
     const p = f.properties;
     capa.bindTooltip(`<b>Foco ${p.id}</b> · ${p.fecha}<br>Amenaza ${p.nivel_amenaza.toLowerCase()}<br>` +
-      `${fmt(p.distancia_m)} m a ${p.nombre_geometria}`);
+      `${fmtDistancia(p.distancia_m)} m a ${p.nombre_geometria}`);
   },
 }).addTo(mapa);
 focosListos = true;
@@ -334,7 +350,7 @@ document.getElementById("tabla").innerHTML = filas.map(p =>
   `<tr tabindex="0" data-id="${p.id}"><td>${p.nombre}<br><small>${tipo(p.tipo)}</small></td><td class="n">${p.focos_muy_alta}</td>` +
   `<td class="barra"><div><i style="width:${(100 * p.focos_muy_alta / max).toFixed(0)}%"></i></div></td></tr>`).join("");
 document.querySelectorAll("#tabla tr").forEach(tr => {
-  tr.onclick = () => { const c = capasGeom[tr.dataset.id]; mapa.fitBounds(c.getBounds(), { paddingTopLeft: [400, 40] }); c.openTooltip(); };
+  tr.onclick = () => { const c = capasGeom[tr.dataset.id]; mapa.fitBounds(c.getBounds(), angosta() ? margenes() : { paddingTopLeft: [400, 40] }); c.openTooltip(); };
   tr.onkeydown = e => { if (e.key === "Enter") tr.onclick(); };
 });
 

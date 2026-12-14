@@ -1,4 +1,4 @@
-"""Compara los resultados de GeoPandas y PostGIS y genera los productos de la Parte 3.
+"""Compara los resultados obtenidos con GeoPandas y PostGIS y genera las tablas, el GeoPackage y el mapa interactivo de la Parte 3.
 
 Para cada foco de calor, compara el nivel de amenaza, la geometría más cercana
 y la distancia obtenida con ambos métodos. La tabla resumen y el mapa
@@ -39,11 +39,21 @@ FRANJAS_M = {"Muy alta": (0, 500), "Alta": (500, 2000), "Media": (2000, 5000)}
 def comparar(focos_sql):
     """Compara los resultados de GeoPandas y PostGIS para cada foco de calor."""
 
+    # Si amenaza_postgis.sql no se ha ejecutado, las columnas de resultados
+    # están vacías y todos los focos aparecerían como diferencias.
+    columnas = ["distancia_m", "id_geometria_cercana", "nivel_amenaza"]
+
+    if focos_sql[columnas].isna().any().any():
+        raise ValueError(
+            "Hay focos sin clasificar en PostGIS. "
+            "Primero se debe ejecutar analisis/amenaza_postgis.sql."
+        )
+
     python = pd.read_csv(CARPETA / "resultados_python.csv")
     sql = pd.DataFrame(focos_sql.drop(columns="geom"))
 
-    # Relaciona los resultados mediante el identificador de cada foco,
-    # independientemente del orden de los registros.
+    # Utiliza el identificador de cada foco para comparar los resultados,
+    # aunque estén ordenados de manera diferente.
     # La opción one_to_one comprueba que los identificadores sean únicos
     # en ambos conjuntos de datos.
     m = python.merge(
@@ -53,8 +63,15 @@ def comparar(focos_sql):
         validate="one_to_one"
     )
 
-    assert len(m) == len(python) == len(sql), \
-        "Los resultados de ambos métodos no contienen los mismos focos"
+    # Compara con los focos de entrada, porque comparar solo los dos
+    # resultados entre sí no detecta un foco que falte en ambos.
+    n_entrada = len(gpd.read_file(CARPETA / "entrada.gpkg", layer="focos_calor"))
+
+    if not len(m) == len(python) == len(sql) == n_entrada:
+        raise ValueError(
+            f"Se esperaban {n_entrada} focos y se encontraron {len(python)} "
+            f"en GeoPandas, {len(sql)} en PostGIS y {len(m)} en ambos."
+        )
 
     # Compara el número de focos asignados a cada nivel de amenaza.
     conteo = pd.DataFrame({
@@ -85,7 +102,7 @@ def comparar(focos_sql):
 
     print(
         f"Diferencia máxima entre las distancias calculadas: "
-        f"{dif.max():.6f} m"
+        f"{dif.max():.6e} m"
     )
 
     conteo.to_csv(
@@ -134,7 +151,7 @@ def geojson(gdf):
 
 
 def con_etiqueta(gdf, vista):
-    """Calcula las coordenadas donde se mostrará el nombre de cada elemento."""
+    """Determina dónde ubicar el nombre de cada elemento en el mapa."""
 
     g = gdf.copy()
     puntos = []
@@ -163,7 +180,7 @@ def con_etiqueta(gdf, vista):
 
 
 def contexto(area):
-    """Incorpora las capas de referencia cartográfica preparadas con contexto.py."""
+    """Agrega los límites departamentales y municipales y el relieve preparados con contexto.py."""
 
     ruta = CARPETA / "contexto.gpkg"
 
@@ -219,8 +236,9 @@ def franjas(geometrias, area):
     """Calcula las franjas de distancia de cada nivel en EPSG:9377.
 
     Cada franja es el anillo entre dos distancias a la geometría de
-    referencia más cercana, recortado al área de estudio. La simplificación
-    de 15 m solo afecta al dibujo, no a la clasificación.
+    referencia más cercana, recortado al área de estudio. Las geometrías se
+    simplifican con una tolerancia de 15 m para facilitar su visualización,
+    sin modificar la clasificación de los focos.
     """
 
     g = geometrias.to_crs(9377).union_all()

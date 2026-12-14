@@ -721,7 +721,7 @@ python etl/mapa_rayos_3d.py --fecha 2026-10-05 --hora 20 --csv glm.csv
 
 Para la hora del 5 de octubre informa 27.881 descargas en 1.016 hexágonos, con 812 en el más activo. El script comprueba que la suma de los hexágonos sea igual al número de descargas.
 
-El ETL filtra por el bounding box nacional, que también cubre países vecinos y mar. Por eso el mapa informa aparte cuántas descargas caen sobre el territorio continental e insular de Colombia: 20.976 de las 27.881 (75,2 %). Ese conteo usa la unión de los departamentos de `etl/limites.gpkg`, que incluye San Andrés y Providencia. Como el límite está generalizado, la cifra es aproximada cerca de las fronteras y no incluye las áreas marítimas.
+De las 27.881 descargas eléctricas registradas dentro del área de consulta, 20.976 (75,2 %) se localizaron en el territorio continental e insular de Colombia. Para obtener este resultado, se unieron los límites departamentales de Natural Earth, incluidos San Andrés y Providencia, y se identificaron las descargas ubicadas dentro del polígono resultante. Debido a la escala de la cartografía utilizada (1:10.000.000), el conteo es aproximado en las zonas fronterizas y costeras.
 
 La página se abre en el navegador y necesita conexión a internet: carga deck.gl y MapLibre desde unpkg, el mapa base oscuro de CARTO y los mosaicos de elevación de AWS Terrain Tiles para el sombreado, sin llaves de acceso. Se gira con clic derecho y arrastrar, y el panel permite cambiar entre la vista inclinada y la vista desde arriba, y entre dos rampas de color (cálida o azul) con el botón «Paleta».
 

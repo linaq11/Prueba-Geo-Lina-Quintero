@@ -42,7 +42,8 @@
   .tecnica { margin: -4px 0 12px; color: var(--tenue); font-size: 12px; }
   .tecnica summary { cursor: pointer; width: fit-content; }
   .tecnica summary:focus-visible { outline: 2px solid var(--cifra); outline-offset: 2px; }
-  .tecnica p { margin: 4px 0 0 14px; font-size: 11px; }
+  .tecnica h3 { margin: 8px 0 0 14px; font-size: 11px; font-weight: 600; color: var(--texto); }
+  .tecnica p { margin: 2px 0 0 14px; font-size: 11px; }
   .nacional b { color: var(--texto); font-weight: 600; font-variant-numeric: tabular-nums; }
   .rampa { height: 10px; border-radius: 3px; }
   .marcas { position: relative; height: 16px; margin-top: 3px; color: var(--tenue);
@@ -91,16 +92,22 @@
   <div class="marcas" id="marcas"></div>
   <p class="nota" id="nota"></p>
   <details class="tecnica">
-    <summary>Información técnica</summary>
+    <summary>Datos</summary>
+    <h3>Área de consulta</h3>
     <p id="coordenadas"></p>
-    <p>Proyección EPSG:9377.</p>
-    <p>Escala de raíz cuadrada para el color y la altura.</p>
+    <h3>Representación espacial</h3>
+    <p id="representacion"></p>
+    <h3>Escala de representación</h3>
+    <p>La altura y el color se calculan mediante la raíz cuadrada del número de descargas para
+      facilitar la visualización de las zonas con menor actividad eléctrica.</p>
+    <h3>Fuente</h3>
+    <p>NOAA · GOES-19 · GLM-L2-LCFA.</p>
   </details>
   <div class="vistas" role="group" aria-label="Vista">
     <button type="button" id="inclinada" aria-pressed="true">Inclinada</button>
     <button type="button" id="arriba" aria-pressed="false">Desde arriba</button>
   </div>
-  <p class="fuente">Datos: NOAA, GOES-19 GLM L2 LCFA. Límites: Natural Earth. Clic derecho y arrastrar para girar.</p>
+  <p class="fuente">Límites: Natural Earth. Clic derecho y arrastrar para girar.</p>
 </section>
 
 <script>
@@ -142,7 +149,10 @@ const lon = oeste < 0 && este < 0 ? `${grados(oeste)} y ${grados(este)} de longi
   : `${grados(oeste)} oeste y ${grados(este)} este`;
 const lat = v => `${grados(v)} ${v < 0 ? "sur" : "norte"}`;
 document.getElementById("coordenadas").textContent =
-  `Área de consulta: entre los ${lon} y los ${lat(sur)} y ${lat(norte)}.`;
+  `Entre ${lon} y ${lat(sur)} y ${lat(norte)}.`;
+document.getElementById("representacion").textContent =
+  `Hexágonos de ${fmt.format(DATOS.lado_m / 1000)} km de radio, calculados en ` +
+  `MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377).`;
 document.getElementById("nota").textContent =
   `Cada hexágono tiene un radio de ${fmt.format(DATOS.lado_m / 1000)} km. Cuanto mayor es la ` +
   `cantidad de descargas, mayor es la altura y más intenso el color.`;

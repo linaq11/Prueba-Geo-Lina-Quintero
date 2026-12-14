@@ -32,10 +32,18 @@
   .panel h1 { margin: 0 0 2px; font-size: 16px; font-weight: 600; text-wrap: balance; }
   .panel .cuando { margin: 0 0 12px; color: var(--tenue); }
   .cifras { display: flex; gap: 22px; margin-bottom: 14px; }
-  .cifras div { display: flex; flex-direction: column; }
+  .cifras div { display: flex; flex-direction: column; flex: 1; }
   .cifras b { font-size: 22px; font-weight: 600; color: var(--cifra);
     font-variant-numeric: tabular-nums; }
   .cifras span { color: var(--tenue); font-size: 12px; }
+  .nacional { margin: -6px 0 14px; color: var(--tenue); font-size: 12px; }
+  .panel h2 { margin: 0 0 2px; font-size: 12px; font-weight: 600; }
+  .area { margin: 0 0 14px; color: var(--tenue); font-size: 12px; }
+  .tecnica { margin: -4px 0 12px; color: var(--tenue); font-size: 12px; }
+  .tecnica summary { cursor: pointer; width: fit-content; }
+  .tecnica summary:focus-visible { outline: 2px solid var(--cifra); outline-offset: 2px; }
+  .tecnica p { margin: 4px 0 0 14px; font-size: 11px; }
+  .nacional b { color: var(--texto); font-weight: 600; font-variant-numeric: tabular-nums; }
   .rampa { height: 10px; border-radius: 3px; }
   .marcas { position: relative; height: 16px; margin-top: 3px; color: var(--tenue);
     font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -73,17 +81,26 @@
   </div>
   <p class="cuando" id="cuando"></p>
   <div class="cifras">
-    <div><b id="total"></b><span>descargas en la hora</span></div>
-    <div><b id="maximo"></b><span>en el hexágono más activo</span></div>
+    <div><b id="total"></b><span>Descargas eléctricas registradas</span></div>
+    <div><b id="maximo"></b><span>Descargas en el hexágono con mayor actividad</span></div>
   </div>
+  <p class="nacional" id="nacional"></p>
+  <h2>Área de consulta</h2>
+  <p class="area">Comprende Colombia, parte de los países vecinos y zonas marítimas.</p>
   <div class="rampa" id="rampa"></div>
   <div class="marcas" id="marcas"></div>
   <p class="nota" id="nota"></p>
+  <details class="tecnica">
+    <summary>Información técnica</summary>
+    <p id="coordenadas"></p>
+    <p>Proyección EPSG:9377.</p>
+    <p>Escala de raíz cuadrada para el color y la altura.</p>
+  </details>
   <div class="vistas" role="group" aria-label="Vista">
     <button type="button" id="inclinada" aria-pressed="true">Inclinada</button>
     <button type="button" id="arriba" aria-pressed="false">Desde arriba</button>
   </div>
-  <p class="fuente">Datos: NOAA, GOES-19 GLM L2 LCFA. Clic derecho y arrastrar para girar.</p>
+  <p class="fuente">Datos: NOAA, GOES-19 GLM L2 LCFA. Límites: Natural Earth. Clic derecho y arrastrar para girar.</p>
 </section>
 
 <script>
@@ -113,10 +130,22 @@ const fmt = new Intl.NumberFormat("es-CO");
 document.getElementById("cuando").textContent = `${DATOS.fecha}, ${DATOS.hora}`;
 document.getElementById("total").textContent = fmt.format(DATOS.total);
 document.getElementById("maximo").textContent = fmt.format(DATOS.maximo);
+const decimal = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+document.getElementById("nacional").innerHTML =
+  `<b>${fmt.format(DATOS.nacional)}</b> (${decimal.format(DATOS.nacional / DATOS.total * 100)} %) ` +
+  `se registraron en el territorio continental e insular de Colombia.`;
+// Área de consulta del ETL en grados, con su hemisferio (oeste/este, sur/norte).
+const [oeste, sur, este, norte] = DATOS.bbox;
+const grados = v => `${fmt.format(Math.abs(v))}°`;
+const lon = oeste < 0 && este < 0 ? `${grados(oeste)} y ${grados(este)} de longitud oeste`
+  : oeste >= 0 && este >= 0 ? `${grados(oeste)} y ${grados(este)} de longitud este`
+  : `${grados(oeste)} oeste y ${grados(este)} este`;
+const lat = v => `${grados(v)} ${v < 0 ? "sur" : "norte"}`;
+document.getElementById("coordenadas").textContent =
+  `Área de consulta: entre los ${lon} y los ${lat(sur)} y ${lat(norte)}.`;
 document.getElementById("nota").textContent =
-  `Cada hexágono tiene un radio de ${fmt.format(DATOS.lado_m / 1000)} km, medido desde el centro ` +
-  `hasta sus vértices en EPSG:9377. Cuantas más descargas eléctricas se registran, mayor es la ` +
-  `altura y más intenso el color. Ambas representaciones utilizan una escala de raíz cuadrada.`;
+  `Cada hexágono tiene un radio de ${fmt.format(DATOS.lado_m / 1000)} km. Cuanto mayor es la ` +
+  `cantidad de descargas, mayor es la altura y más intenso el color.`;
 
 const pintarRampa = () => document.getElementById("rampa").style.background =
   `linear-gradient(90deg, ${RAMPA.map(c => `rgb(${c})`).join(", ")})`;

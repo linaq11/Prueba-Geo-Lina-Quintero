@@ -44,6 +44,12 @@ Ajusté temporalmente la configuración desde la terminal para utilizar la base 
 
 ## 7. Siguiente paso
 
-Con una semana adicional, priorizaría el desarrollo de una API con FastAPI y PostGIS para consultar los resultados directamente desde el mapa interactivo. Actualmente, el archivo HTML contiene la información disponible al momento de su generación, mientras que las descargas eléctricas se incorporan periódicamente.
+Con una semana adicional, priorizaría el desarrollo de una API con FastAPI y PostGIS para consultar los resultados directamente desde el mapa interactivo. Actualmente, el archivo HTML muestra los datos disponibles al momento de generarlo, mientras que las descargas eléctricas se actualizan periódicamente.
 
-Implementaría consultas por periodo, ubicación y distancia a las infraestructuras, junto con filtros temporales en el mapa. Considerando que en una hora se almacenaron 27.881 registros, también evaluaría el rendimiento de las consultas mediante EXPLAIN ANALYZE y un índice espacial sobre las geometrías transformadas a EPSG:9377. Finalmente, comprobaría que los resultados publicados coincidieran con las consultas directas a PostGIS.
+La API permitiría consultar los registros por periodo, ubicación y distancia a las infraestructuras, e incorporar filtros temporales al mapa. También evaluaría el rendimiento de las consultas mediante `EXPLAIN ANALYZE` y un índice espacial sobre las geometrías en EPSG:9377, teniendo en cuenta que en una hora se almacenaron 27.881 registros. Finalmente, verificaría que los resultados de la API coincidieran con las consultas directas a PostGIS.
+
+Como ampliaciones posteriores, consideraría:
+
+1. **Incorporar los rayos como una segunda amenaza:** calcular la frecuencia de descargas eléctricas cerca de las infraestructuras, normalizada por kilómetro o por área, siguiendo el análisis espacial aplicado a los focos de calor.
+2. **Integrar focos de calor reales:** incorporar registros de FIRMS (VIIRS) del mismo periodo de los datos GLM para analizar ambas amenazas de forma conjunta.
+3. **Incorporar información de vulnerabilidad:** cruzar los resultados con los centros poblados del DANE para identificar las zonas expuestas y apoyar la priorización territorial.

@@ -314,7 +314,7 @@ Si el usuario ya existe, el script no lo vuelve a crear.
 
 ### 6. Verificación del funcionamiento
 
-Las siguientes comprobaciones se realizaron en la máquina virtual. Las que dicen «imagen anterior» se hicieron con `postgis/postgis:17-3.5` y no se repitieron después del cambio a `timescale/timescaledb-ha`; la configuración de puertos y volúmenes de pgAdmin no cambió.
+Las filas marcadas con «imagen anterior» se probaron con `postgis/postgis:17-3.5`, antes del cambio a `timescale/timescaledb-ha`, y no se repitieron. La configuración de puertos y volúmenes de pgAdmin no cambió.
 
 | Comprobación | Resultado |
 | --- | --- |

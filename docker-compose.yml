@@ -18,6 +18,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Lo usa sql/04_rol_teselas.sh para crear el usuario de pg_tileserv.
+      TILES_PASSWORD: ${TILES_PASSWORD}
 
     volumes:
       # Conserva la información de la base de datos al reiniciar
@@ -62,6 +64,26 @@ services:
       - "127.0.0.1:5050:80"
 
     # Inicia pgAdmin cuando PostgreSQL esté listo para recibir conexiones.
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Parte 2. Servicio de mapas: publica como teselas vectoriales las dos
+  # capas de la Parte 3 e incluye un visor web para revisarlas.
+  tiles:
+    image: pramsey/pg_tileserv:20250131
+    restart: unless-stopped
+
+    environment:
+      # Se conecta con un usuario de solo lectura (sql/04_rol_teselas.sh),
+      # porque pg_tileserv publica todas las tablas que su usuario puede leer.
+      DATABASE_URL: postgresql://teselas:${TILES_PASSWORD}@db:5432/${POSTGRES_DB}
+
+    ports:
+      # Igual que pgAdmin, solo se consulta desde la VM o por túnel SSH.
+      - "127.0.0.1:7800:7800"
+
+    # Inicia el servicio cuando PostgreSQL esté listo para recibir conexiones.
     depends_on:
       db:
         condition: service_healthy

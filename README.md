@@ -1,6 +1,6 @@
 # Prueba técnica 1. Entorno de datos geoespaciales en AWS
 
-Este proyecto reúne las herramientas necesarias para almacenar, administrar y analizar datos geoespaciales en AWS. Incluye la configuración de una máquina virtual, una base de datos espacial con PostGIS y TimescaleDB y una interfaz web de administración con pgAdmin.
+Este proyecto reúne las herramientas necesarias para almacenar, administrar y analizar datos geoespaciales en AWS. Incluye la configuración de una máquina virtual, una base de datos espacial con PostGIS y TimescaleDB, una interfaz web de administración con pgAdmin y un servicio de mapas con pg_tileserv.
 
 Sobre este entorno se desarrollan dos procesos de análisis. El primero clasifica la amenaza de los focos de calor según su distancia a las geometrías de referencia. El segundo extrae, transforma y carga (ETL) los datos de descargas eléctricas detectadas por el sensor GLM del satélite GOES-19.
 
@@ -10,7 +10,7 @@ Sobre este entorno se desarrollan dos procesos de análisis. El primero clasific
 
 ## Arquitectura
 
-Los scripts de la Parte 3 se ejecutan en el equipo local y llegan a la base de datos por un túnel SSH. La base de datos, pgAdmin y el ETL corren en la máquina virtual, con sus puertos limitados a `127.0.0.1`.
+Los scripts de la Parte 3 se ejecutan en el equipo local y llegan a la base de datos por un túnel SSH. La base de datos, pgAdmin, el servicio de mapas y el ETL corren en la máquina virtual, con sus puertos limitados a `127.0.0.1`.
 
 ```mermaid
 %%{init: {"flowchart": {"curve": "step"}}}%%
@@ -21,8 +21,10 @@ flowchart TD
     C --> D("PostgreSQL 17<br/>PostGIS · TimescaleDB")
     C --> E("pgAdmin")
     C --> F("Contenedor ETL")
+    C --> G("pg_tileserv<br/>teselas vectoriales")
 
     E --> D
+    G --> D
     I("NOAA · GOES-19") --> F
     F --> D
     D --> P("Consulta a 10 km y<br/>mapa de descargas")
@@ -93,7 +95,7 @@ aws ec2 describe-instances --profile keraunos --region us-east-1 \
 | Ruta | Contenido |
 | --- | --- |
 | `infra/` | Scripts y documentación para crear y configurar la máquina virtual. |
-| `docker-compose.yml` | Configuración de los servicios de base de datos, pgAdmin y ETL. |
+| `docker-compose.yml` | Configuración de los servicios de base de datos, pgAdmin, mapas y ETL. |
 | `.env.example` | Plantilla de credenciales y del área de consulta del ETL. Las credenciales reales se almacenan fuera del repositorio. |
 | `sql/` | Scripts de inicialización de la base de datos y creación de las tablas. |
 | `pgadmin/servers.json` | Configuración de la conexión entre pgAdmin y PostGIS. |
@@ -112,7 +114,7 @@ La configuración del entorno y los análisis se realizan en cuatro etapas.
 
 ## Parte 2. Configuración de PostGIS y pgAdmin con Docker Compose
 
-Docker Compose permite configurar y ejecutar ambos servicios desde un único archivo, `docker-compose.yml`. Cada servicio funciona en un contenedor independiente.
+Docker Compose permite configurar y ejecutar todos los servicios desde un único archivo, `docker-compose.yml`. Cada servicio funciona en un contenedor independiente.
 
 ### Servicios
 
@@ -120,6 +122,7 @@ Docker Compose permite configurar y ejecutar ambos servicios desde un único arc
 | --- | --- | --- | --- |
 | `db` | `timescale/timescaledb-ha:pg17.12-ts2.32.3` | `127.0.0.1:5432` | Almacenamiento y consulta de datos espaciales y temporales con PostgreSQL 17, PostGIS 3.7 y TimescaleDB 2.32. |
 | `pgadmin` | `dpage/pgadmin4:9.19` | `127.0.0.1:5050` | Administración de la base de datos desde el navegador. |
+| `tiles` | `pramsey/pg_tileserv:20250131` | `127.0.0.1:7800` | Publicación de las capas de la Parte 3 como teselas vectoriales, con un visor web (ver [paso 5](#5-capas-de-la-parte-3-como-teselas-vectoriales)). |
 | `etl` | Imagen propia basada en `python:3.12-slim` | No publica puertos | ETL de descargas eléctricas de la Parte 4. Solo se ejecuta bajo demanda (ver [Parte 4](#parte-4-etl-de-descargas-eléctricas-glm)). |
 
 La base de datos usaba al principio la imagen `postgis/postgis:17-3.5`. Para la Parte 4 se cambió a `timescale/timescaledb-ha`, que incluye PostGIS y TimescaleDB. Esta imagen guarda los datos en `/home/postgres/pgdata`, por lo que se creó un volumen nuevo, `pgdata_ts`. Antes del cambio se respaldó la base con `pg_dump`; después se volvieron a cargar los datos de la Parte 3, y la clasificación en PostGIS dio el mismo resultado foco por foco que el archivo `analisis/resultados.gpkg`.
@@ -144,6 +147,7 @@ cd ~/prueba-geo
 cp .env.example .env
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
 sed -i "s/^PGADMIN_DEFAULT_PASSWORD=.*/PGADMIN_DEFAULT_PASSWORD=$(openssl rand -hex 16)/" .env
+sed -i "s/^TILES_PASSWORD=.*/TILES_PASSWORD=$(openssl rand -hex 16)/" .env
 chmod 600 .env
 docker compose up -d
 docker compose ps
@@ -155,7 +159,7 @@ Estos comandos crean el archivo `.env` a partir de la plantilla, generan una con
 
 #### Gestión de credenciales
 
-Las credenciales de PostgreSQL y pgAdmin se almacenan en el archivo `.env` de la máquina virtual. El repositorio incluye únicamente la plantilla `.env.example` con valores de ejemplo.
+Las credenciales de PostgreSQL, pgAdmin y del usuario de solo lectura de pg_tileserv se almacenan en el archivo `.env` de la máquina virtual. El repositorio incluye únicamente la plantilla `.env.example` con valores de ejemplo.
 
 #### Almacenamiento persistente
 
@@ -180,6 +184,7 @@ La carpeta `sql/` se vincula al directorio `/docker-entrypoint-initdb.d` del con
 | `01_extensiones_y_tablas.sql` | Habilita PostGIS y TimescaleDB y crea las tablas de la Parte 3. |
 | `02_srid_9377.sql` | Registra el sistema de referencia utilizado para calcular distancias en metros. |
 | `03_glm.sql` | Crea la tabla de descargas eléctricas, la convierte en hipertabla de TimescaleDB y crea su índice espacial. También crea la tabla `glm_horas`, que registra las horas procesadas. |
+| `04_rol_teselas.sh` | Crea el usuario `teselas`, de solo lectura, que usa pg_tileserv. Solo puede consultar las dos tablas de la Parte 3. |
 
 | Tabla | Contenido | Parte |
 | --- | --- | --- |
@@ -194,16 +199,16 @@ En `glm_flashes`, la restricción `UNIQUE (archivo, flash_id, fecha_hora)` impid
 
 Docker comprueba periódicamente si PostgreSQL está listo para recibir conexiones mediante el comando `pg_isready`.
 
-Cuando la base de datos responde correctamente, Docker inicia pgAdmin. Esta condición se configura mediante `healthcheck` y `depends_on` con `condition: service_healthy`.
+Cuando la base de datos responde correctamente, Docker inicia pgAdmin y pg_tileserv. Esta condición se configura mediante `healthcheck` y `depends_on` con `condition: service_healthy`.
 
 #### Seguridad y acceso remoto
 
 El acceso a los servicios se restringe mediante dos configuraciones complementarias.
 
-- **Docker:** los puertos 5050 y 5432 se vinculan a la dirección local de la máquina virtual (`127.0.0.1`).
+- **Docker:** los puertos 5050, 5432 y 7800 se vinculan a la dirección local de la máquina virtual (`127.0.0.1`).
 - **AWS:** el grupo de seguridad permite conexiones SSH por el puerto 22 únicamente desde la dirección IP autorizada.
 
-De esta manera, el acceso remoto a pgAdmin y PostgreSQL se realiza mediante un túnel SSH, sin necesidad de abrir sus puertos a internet.
+De esta manera, el acceso remoto a pgAdmin, PostgreSQL y pg_tileserv se realiza mediante un túnel SSH, sin necesidad de abrir sus puertos a internet.
 
 ### 3. Acceso a pgAdmin desde el equipo local
 
@@ -250,9 +255,58 @@ Con el túnel activo, se utilizan los siguientes parámetros de conexión:
 | Usuario | `geo` |
 | Contraseña | Valor de `POSTGRES_PASSWORD` en `.env` |
 
-### 5. Verificación del funcionamiento
+### 5. Capas de la Parte 3 como teselas vectoriales
 
-Las siguientes comprobaciones se realizaron en la máquina virtual el 12 de diciembre de 2026. Las que dicen «imagen anterior» se hicieron con `postgis/postgis:17-3.5` y no se repitieron después del cambio a `timescale/timescaledb-ha`; la configuración de puertos y volúmenes de pgAdmin no cambió.
+pg_tileserv publica las tablas de PostGIS como teselas vectoriales. Se eligió en lugar de QGIS Server porque lee las tablas directamente, sin un proyecto de QGIS que mantener. Frente a pg_featureserv, que entrega cada consulta completa en GeoJSON, las teselas permiten que el mapa pida solo el área visible, con las geometrías ajustadas a la resolución de cada nivel de zoom.
+
+pg_tileserv publica todas las tablas con geometría que su usuario puede leer. En la primera prueba, con el usuario `geo`, publicó seis capas: las dos de la Parte 3, `glm_flashes` y tres particiones internas de TimescaleDB. Por eso el servicio se conecta con el usuario `teselas`, creado por `sql/04_rol_teselas.sh`, que solo puede consultar `focos_calor` y `geometrias_referencia`.
+
+#### Consulta desde el equipo local
+
+1. **Abrir el túnel hacia pg_tileserv** (equipo local, en una terminal aparte que queda abierta):
+
+   ```bash
+   ssh -i ~/.ssh/prueba-geo.pem -N -L 7800:127.0.0.1:7800 ubuntu@<IP>
+   ```
+
+2. **Servir el visor** (equipo local, desde la carpeta principal del repositorio, en otra terminal):
+
+   ```bash
+   python -m http.server 8765 --directory analisis
+   ```
+
+3. **Abrir** [http://localhost:8765/visor_teselas.html](http://localhost:8765/visor_teselas.html) en el navegador.
+
+El visor dibuja las dos capas con la paleta del mapa de la Parte 3. Los focos se colorean por nivel de amenaza, y cada nivel tiene un botón para mostrarlo u ocultarlo. Las geometrías de referencia se distinguen por tipo. Al hacer clic en un foco aparecen su nivel, su distancia, la geometría más cercana y la fecha. Si el túnel está cerrado, el visor lo indica y muestra el comando para abrirlo.
+
+Con el túnel abierto, pg_tileserv responde además en estas direcciones:
+
+| Dirección | Contenido |
+| --- | --- |
+| [http://localhost:7800](http://localhost:7800) | Lista de capas publicadas. |
+| [http://localhost:7800/public.focos_calor.html](http://localhost:7800/public.focos_calor.html) | Visor básico de pg_tileserv para los focos de calor. |
+| [http://localhost:7800/public.geometrias_referencia.html](http://localhost:7800/public.geometrias_referencia.html) | Visor básico de pg_tileserv para las geometrías de referencia. |
+| `http://localhost:7800/public.focos_calor/{z}/{x}/{y}.pbf` | Teselas de la capa, para MapLibre, OpenLayers o una capa de teselas vectoriales en QGIS. |
+
+El visor básico de pg_tileserv dibuja una capa a la vez, en un solo color, sobre un mapa base de Carto que pide una llave de acceso. Por eso el fondo aparece con el texto «API KEY REQUIRED». Sirve para comprobar que la capa se publica, no para leer el resultado.
+
+#### Base de datos ya creada
+
+`04_rol_teselas.sh` solo se ejecuta al inicializar la base por primera vez. En una máquina virtual que ya tenía la base, se agrega la contraseña al `.env` y se crea el usuario a mano, en la **VM**:
+
+```bash
+cd ~/prueba-geo
+grep -q '^TILES_PASSWORD=' .env || echo "TILES_PASSWORD=$(openssl rand -hex 16)" >> .env
+docker compose up -d
+docker compose exec db bash /docker-entrypoint-initdb.d/04_rol_teselas.sh
+docker compose restart tiles
+```
+
+Si el usuario ya existe, el script no lo vuelve a crear.
+
+### 6. Verificación del funcionamiento
+
+Las siguientes comprobaciones se realizaron en la máquina virtual el 12 de diciembre de 2026, y las del servicio de mapas el 15 de diciembre de 2026. Las que dicen «imagen anterior» se hicieron con `postgis/postgis:17-3.5` y no se repitieron después del cambio a `timescale/timescaledb-ha`; la configuración de puertos y volúmenes de pgAdmin no cambió.
 
 | Comprobación | Resultado |
 | --- | --- |
@@ -264,6 +318,13 @@ Las siguientes comprobaciones se realizaron en la máquina virtual el 12 de dici
 | Acceso mediante túnel SSH | Conexión exitosa a PostGIS, usada para cargar los datos de la Parte 3, y a pgAdmin (HTTP 200, imagen anterior). |
 | Persistencia de los datos | El registro de prueba se conservó después de detener y recrear los contenedores con `docker compose down` y `docker compose up` (imagen anterior). |
 | Consumo de memoria con ambos servicios activos | 145 MiB PostgreSQL y 237 MiB pgAdmin (`docker stats`); 781 MiB en uso en todo el sistema, de 1,9 GiB (`free -h`). Con la imagen anterior, 552 MB en uso. |
+| Capas publicadas por pg_tileserv | 2: `public.focos_calor` y `public.geometrias_referencia`. Con el usuario `geo` eran 6, entre ellas `glm_flashes` y tres particiones internas de TimescaleDB. |
+| Teselas en el área de estudio (zoom 7, tesela 38/62) | 45.637 bytes de focos de calor y 5.005 bytes de geometrías de referencia. Fuera del área (tesela 0/0), 0 bytes. La dirección de `glm_flashes` responde 404. |
+| Permisos del usuario `teselas` | Lee los 1.000 focos de calor. En `glm_flashes` recibe «permission denied». No tiene permiso para insertar, modificar ni borrar. |
+| Inicialización desde cero | En un contenedor temporal con la base vacía, `04_rol_teselas.sh` creó el usuario. Sin `TILES_PASSWORD`, la inicialización se detiene con el mensaje «falta definir TILES_PASSWORD en el archivo .env». |
+| Puerto de pg_tileserv | `127.0.0.1:7800`. Sin respuesta desde internet. |
+| Visor por túnel SSH | Servido con `http.server`, `analisis/visor_teselas.html` dibuja las dos capas y cuenta 39 focos en amenaza muy alta, 89 en alta, 190 en media y 682 en baja, los mismos de `analisis/resumen_amenaza.csv`. El foco 863 muestra 0 m a la geometría 8, igual que `analisis/resultados_python.csv`. |
+| Consumo de memoria con los tres servicios activos | 3,4 MiB pg_tileserv, 40 MiB PostgreSQL y 304 MiB pgAdmin (`docker stats`); 747 MiB en uso en todo el sistema, de 1,9 GiB (`free -h`). |
 
 ## Parte 3. Análisis de amenaza por distancia
 

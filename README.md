@@ -257,31 +257,37 @@ Con el túnel activo, se utilizan los siguientes parámetros de conexión:
 
 ### 5. Capas de la Parte 3 como teselas vectoriales
 
-pg_tileserv publica las tablas de PostGIS como teselas vectoriales. Se eligió en lugar de QGIS Server porque lee las tablas directamente, sin un proyecto de QGIS que mantener. Frente a pg_featureserv, que entrega cada consulta completa en GeoJSON, las teselas permiten que el mapa pida solo el área visible, con las geometrías ajustadas a la resolución de cada nivel de zoom.
+**pg_tileserv** permite publicar las tablas de PostGIS como teselas vectoriales para visualizarlas en un mapa. Se eligió en lugar de QGIS Server porque accede directamente a las tablas, sin necesidad de mantener un proyecto de QGIS. A diferencia de pg_featureserv, que entrega cada consulta completa en GeoJSON, pg_tileserv envía únicamente las teselas correspondientes al área visible del mapa y adapta las geometrías según el nivel de zoom.
 
-pg_tileserv publica todas las tablas con geometría que su usuario puede leer. En la primera prueba, con el usuario `geo`, publicó seis capas: las dos de la Parte 3, `glm_flashes` y tres particiones internas de TimescaleDB. Por eso el servicio se conecta con el usuario `teselas`, creado por `sql/04_rol_teselas.sh`, que solo puede consultar `focos_calor` y `geometrias_referencia`.
+El servicio publica todas las tablas con geometría a las que tiene acceso el usuario de conexión. En la primera prueba, usando el usuario `geo`, aparecieron seis capas: las dos de la Parte 3, `glm_flashes` y tres particiones internas de TimescaleDB. Para limitar la publicación a las capas necesarias, se configuró el usuario `teselas`, creado mediante `sql/04_rol_teselas.sh`, con permisos de consulta únicamente sobre `focos_calor` y `geometrias_referencia`.
 
 #### Consulta desde el equipo local
 
-1. **Abrir el túnel hacia pg_tileserv** (equipo local, en una terminal aparte que queda abierta):
+Para abrir el visor:
+
+1. **Abrir el túnel SSH** (en una terminal local que debe permanecer abierta):
 
    ```bash
    ssh -i ~/.ssh/prueba-geo.pem -N -L 7800:127.0.0.1:7800 ubuntu@<IP>
    ```
 
-2. **Servir el visor** (equipo local, desde la carpeta principal del repositorio, en otra terminal):
+2. **Iniciar el servidor del visor** (desde la carpeta principal del repositorio, en otra terminal):
 
    ```bash
    python -m http.server 8765 --directory analisis
    ```
 
-3. **Abrir** [http://localhost:8765/visor_teselas.html](http://localhost:8765/visor_teselas.html) en el navegador.
+3. **Abrir el visor** en el navegador:
+
+   `http://localhost:8765/visor_teselas.html`
 
 El paso 2 es necesario: si `visor_teselas.html` se abre directamente desde la carpeta, el navegador se conecta a pg_tileserv pero no carga las teselas.
 
-El visor dibuja las dos capas con la paleta del mapa de la Parte 3. Los focos se colorean por nivel de amenaza, y cada nivel tiene un botón para mostrarlo u ocultarlo. Las geometrías de referencia se distinguen por tipo. Al hacer clic en un foco aparecen su nivel, su distancia, la geometría más cercana y la fecha. Si el túnel está cerrado, el visor lo indica y muestra el comando para abrirlo.
+El visor muestra las dos capas con la misma paleta de colores del mapa de la Parte 3. Los focos se colorean por nivel de amenaza y cada nivel tiene un botón para mostrarlo u ocultarlo. Las geometrías de referencia se diferencian por tipo.
 
-Con el túnel abierto, pg_tileserv responde además en estas direcciones:
+Al seleccionar un foco, se muestra su nivel de amenaza, la distancia, la geometría de referencia más cercana y la fecha. Si el túnel SSH está cerrado, el visor informa del problema y muestra el comando necesario para abrirlo.
+
+Con el túnel abierto, pg_tileserv también está disponible en las siguientes direcciones:
 
 | Dirección | Contenido |
 | --- | --- |
@@ -290,7 +296,7 @@ Con el túnel abierto, pg_tileserv responde además en estas direcciones:
 | [http://localhost:7800/public.geometrias_referencia.html](http://localhost:7800/public.geometrias_referencia.html) | Visor básico de pg_tileserv para las geometrías de referencia. |
 | `http://localhost:7800/public.focos_calor/{z}/{x}/{y}.pbf` | Teselas de la capa, para MapLibre, OpenLayers o una capa de teselas vectoriales en QGIS. |
 
-El visor básico de pg_tileserv dibuja una capa a la vez, en un solo color, sobre un mapa base de Carto que pide una llave de acceso. Por eso el fondo aparece con el texto «API KEY REQUIRED». Sirve para comprobar que la capa se publica, no para leer el resultado.
+El visor básico de pg_tileserv usa un mapa base de Carto que pide una llave de acceso, por eso el fondo muestra el texto «API KEY REQUIRED». Las capas se dibujan igual.
 
 #### Base de datos ya creada
 
@@ -320,13 +326,11 @@ Las siguientes comprobaciones se realizaron en la máquina virtual. Las que dice
 | Acceso mediante túnel SSH | Conexión exitosa a PostGIS, usada para cargar los datos de la Parte 3, y a pgAdmin (HTTP 200, imagen anterior). |
 | Persistencia de los datos | El registro de prueba se conservó después de detener y recrear los contenedores con `docker compose down` y `docker compose up` (imagen anterior). |
 | Consumo de memoria con ambos servicios activos | 145 MiB PostgreSQL y 237 MiB pgAdmin (`docker stats`); 781 MiB en uso en todo el sistema, de 1,9 GiB (`free -h`). Con la imagen anterior, 552 MB en uso. |
-| Capas publicadas por pg_tileserv | 2: `public.focos_calor` y `public.geometrias_referencia`. Con el usuario `geo` eran 6, entre ellas `glm_flashes` y tres particiones internas de TimescaleDB. |
-| Teselas en el área de estudio (zoom 7, tesela 38/62) | 45.637 bytes de focos de calor y 5.005 bytes de geometrías de referencia. Fuera del área (tesela 0/0), 0 bytes. La dirección de `glm_flashes` responde 404. |
-| Permisos del usuario `teselas` | Lee los 1.000 focos de calor. En `glm_flashes` recibe «permission denied». No tiene permiso para insertar, modificar ni borrar. |
-| Inicialización desde cero | En un contenedor temporal con la base vacía, `04_rol_teselas.sh` creó el usuario. Sin `TILES_PASSWORD`, la inicialización se detiene con el mensaje «falta definir TILES_PASSWORD en el archivo .env». |
+| Capas publicadas por pg_tileserv | 2: `focos_calor` y `geometrias_referencia`. Con el usuario `geo` eran 6. |
+| Usuario `teselas` | Solo lectura. No puede consultar `glm_flashes`. |
 | Puerto de pg_tileserv | `127.0.0.1:7800`. Sin respuesta desde internet. |
-| Visor por túnel SSH | Servido con `http.server`, `analisis/visor_teselas.html` dibuja las dos capas y cuenta 39 focos en amenaza muy alta, 89 en alta, 190 en media y 682 en baja, los mismos de `analisis/resumen_amenaza.csv`. El foco 863 muestra 0 m a la geometría 8, igual que `analisis/resultados_python.csv`. |
-| Consumo de memoria con los tres servicios activos | 3,4 MiB pg_tileserv, 40 MiB PostgreSQL y 304 MiB pgAdmin (`docker stats`); 747 MiB en uso en todo el sistema, de 1,9 GiB (`free -h`). |
+| Visor de teselas | 39 focos en amenaza muy alta, 89 en alta, 190 en media y 682 en baja, los mismos de `analisis/resumen_amenaza.csv`. |
+| Consumo de memoria con los tres servicios activos | 747 MiB en uso de 1,9 GiB. pg_tileserv usa 3,4 MiB. |
 
 ## Parte 3. Análisis de amenaza por distancia
 

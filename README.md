@@ -277,7 +277,7 @@ pg_tileserv publica todas las tablas con geometría que su usuario puede leer. E
 
 3. **Abrir** [http://localhost:8765/visor_teselas.html](http://localhost:8765/visor_teselas.html) en el navegador.
 
-Abrir el archivo con doble clic no sirve: el navegador se conecta, pero no carga las teselas.
+El paso 2 es necesario: si `visor_teselas.html` se abre directamente desde la carpeta, el navegador se conecta a pg_tileserv pero no carga las teselas.
 
 El visor dibuja las dos capas con la paleta del mapa de la Parte 3. Los focos se colorean por nivel de amenaza, y cada nivel tiene un botón para mostrarlo u ocultarlo. Las geometrías de referencia se distinguen por tipo. Al hacer clic en un foco aparecen su nivel, su distancia, la geometría más cercana y la fecha. Si el túnel está cerrado, el visor lo indica y muestra el comando para abrirlo.
 
